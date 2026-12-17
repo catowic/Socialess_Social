@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Anahtar korumali, yerel depolu, Iroh tabanli P2P DC+X sohbet uygulamasi"
 authors = ["Kordon"]
 edition = "2021"
+default-run = "kordon-p2p"
 
 [lib]
 name = "kordon_p2p_lib"
