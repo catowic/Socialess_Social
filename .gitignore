@@ -1,0 +1,12 @@
+# Yerel veri ve gizli anahtarlar asla GitHub'a gitmemeli
+depo/
+server_depo/
+**/depo/
+
+# Node & Build çıktıları
+node_modules/
+dist/
+*.log
+
+# Rust build çıktıları
+src-tauri/target/

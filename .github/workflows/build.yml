@@ -1,0 +1,45 @@
+name: Kordon P2P Build
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Run Rust tests
+        working-directory: src-tauri
+        run: cargo test
+
+      - name: Build kordon-server
+        working-directory: src-tauri
+        run: cargo build --release --bin kordon-server
+
+      - name: Build Kordon P2P Desktop (.exe)
+        run: npm run tauri build -- --no-bundle
+
+      - name: Upload Windows Binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: kordon-p2p-windows
+          path: |
+            src-tauri/target/release/kordon-p2p.exe
+            src-tauri/target/release/kordon-server.exe
