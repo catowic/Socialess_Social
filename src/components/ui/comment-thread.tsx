@@ -7,7 +7,6 @@ import {
   Italic,
   Megaphone,
   MessageSquare,
-  Pin,
   Send,
   ThumbsDown,
   ThumbsUp,
@@ -51,7 +50,6 @@ export interface CommentThreadFeedProps {
   onPublish: () => void;
   onAddComment: (parentId: string, text: string) => Promise<void>;
   onReact: (itemId: string, reaction: "like" | "dislike") => void;
-  onTogglePin: (itemId: string) => void;
   onDelete: (itemId: string) => void;
   onOpenProfile: (nodeId: string) => void;
   renderAvatar: (nodeId: string, authorName: string, anchorKey: string) => React.ReactNode;
@@ -59,7 +57,7 @@ export interface CommentThreadFeedProps {
 }
 
 type SortMode = "newest" | "oldest" | "top";
-type FilterMode = "all" | "bildiri" | "unanswered" | "pinned";
+type FilterMode = "all" | "bildiri" | "unanswered";
 
 const INLINE_PATTERN =
   /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|@[A-Za-z0-9._-]+|https?:\/\/[^\s]+)/g;
@@ -128,7 +126,6 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
       all: props.items.length,
       bildiri: props.items.filter((i) => i.kind === "bildiri").length,
       unanswered: props.items.filter((i) => (commentsByParent.get(i.id)?.length ?? 0) === 0).length,
-      pinned: props.items.filter((i) => i.pinned).length,
     }),
     [props.items, commentsByParent],
   );
@@ -137,7 +134,6 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
     const filtered = props.items.filter((it) => {
       if (filter === "bildiri") return it.kind === "bildiri";
       if (filter === "unanswered") return (commentsByParent.get(it.id)?.length ?? 0) === 0;
-      if (filter === "pinned") return Boolean(it.pinned);
       return true;
     });
 
@@ -146,8 +142,6 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
       it.liked_by.length - it.disliked_by.length + (commentsByParent.get(it.id)?.length ?? 0);
 
     return [...filtered].sort((a, b) => {
-      const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
-      if (pinDiff !== 0) return pinDiff;
       if (sort === "top") return score(b) - score(a) || t(b) - t(a);
       if (sort === "oldest") return t(a) - t(b);
       return t(b) - t(a);
@@ -238,7 +232,6 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
               ["all", "Tümü", filterCounts.all],
               ["bildiri", "Bildiri", filterCounts.bildiri],
               ["unanswered", "Yanıtsız", filterCounts.unanswered],
-              ["pinned", "Sabitlenen", filterCounts.pinned],
             ] as [FilterMode, string, number][]
           ).map(([id, label, count]) => (
             <button
@@ -362,7 +355,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
               return (
                 <li
                   key={item.id}
-                  className={`ct-node ${item.kind === "bildiri" ? "bildiri" : ""} ${item.pinned ? "pinned" : ""}`}
+                  className={`ct-node ${item.kind === "bildiri" ? "bildiri" : ""}`}
                 >
                   <div className="ct-node-row">
                     {props.renderAvatar(item.author_id, item.author_name, `ct-${item.id}`)}
@@ -377,11 +370,6 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                         </span>
                         <span className={`role-tag ${item.author_role}`}>{item.author_role}</span>
                         {item.kind === "bildiri" && <span className="bildiri-tag">BİLDİRİ</span>}
-                        {item.pinned && (
-                          <span className="pin-badge">
-                            <Pin size={10} /> Sabitlendi
-                          </span>
-                        )}
                         <span className="ct-time">{props.formatTime(item.timestamp)}</span>
                       </div>
 
@@ -424,16 +412,6 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                         >
                           <MessageSquare size={13} /> Yanıtla
                         </button>
-
-                        {props.isPrivileged && (
-                          <button
-                            type="button"
-                            className="ct-action-link"
-                            onClick={() => props.onTogglePin(item.id)}
-                          >
-                            <Pin size={13} /> {item.pinned ? "Sabiti Kaldır" : "Sabitle"}
-                          </button>
-                        )}
 
                         {props.isPrivileged && (
                           <button

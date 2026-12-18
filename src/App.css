@@ -2094,3 +2094,176 @@
   color: #71717a;
   font-size: 13px;
 }
+
+/* Global Monochrome Tema (Sidebar ile birebir aynı renk paleti) */
+.app-shell,
+.x-main,
+.ct-wrap,
+.yt-profile-page {
+  background: #0a0a0c;
+  color: #f4f4f5;
+}
+
+.x-header,
+.feed-tabs,
+.dm-peer-bar,
+.yt-profile-header,
+.x-composer {
+  background: #0d0d10;
+  border-color: #262626;
+}
+
+.card-box,
+.x-post,
+.video-card,
+.user-card,
+.stat-card,
+.audit-row,
+.ct-composer-card,
+.ct-node,
+.modal-card,
+.notif-popover,
+.rail-profile-popover,
+.group-key-popover {
+  background: #111114;
+  border-color: #262626;
+}
+
+.ct-textarea,
+.input-dark,
+.ct-comment-item,
+.comment-item,
+.chunk-box,
+.ds-key-box,
+.notif-item,
+.key-preview {
+  background: #0a0a0c;
+  border-color: #262626;
+  color: #f4f4f5;
+}
+
+.ct-sort-group,
+.bell-btn,
+.btn-secondary,
+.ct-kind-btn,
+.reaction-btn,
+.hover-summary-btn,
+.ds-mini-btn,
+.ct-fmt-btn:hover,
+.ct-action-pill:hover {
+  background: #18181b;
+  border-color: #2c2c32;
+  color: #e4e4e7;
+}
+
+.btn-secondary:hover,
+.bell-btn:hover,
+.hover-summary-btn:hover {
+  background: #222226;
+  border-color: #3f3f46;
+}
+
+.ct-sort-btn.active {
+  background: #0a0a0c;
+  color: #ffffff;
+}
+
+.btn-primary,
+.ct-submit-btn,
+.ct-kind-btn.active,
+.ds-mini-btn.primary {
+  background: #f4f4f5;
+  border-color: #f4f4f5;
+  color: #0a0a0c;
+}
+
+.btn-primary:hover,
+.ct-submit-btn:not(:disabled):hover,
+.ds-mini-btn.primary:hover {
+  background: #e4e4e7;
+  border-color: #e4e4e7;
+}
+
+.feed-tab {
+  color: #71717a;
+}
+
+.feed-tab:hover {
+  color: #f4f4f5;
+}
+
+.feed-tab.active {
+  color: #ffffff;
+  border-bottom-color: #f4f4f5;
+}
+
+.ct-filter-pill {
+  border-color: #262626;
+  color: #a1a1aa;
+}
+
+.ct-filter-pill.active {
+  background: #18181b;
+  border-color: #52525b;
+  color: #ffffff;
+}
+
+.ct-replies-branch,
+.comment-thread,
+.post-media-img,
+.x-post-meta,
+.yt-banner-wrap {
+  border-color: #262626;
+}
+
+.yt-banner-wrap,
+.hover-banner,
+.ct-stack-av,
+.x-avatar.mine,
+.yt-avatar {
+  background: #18181b;
+}
+
+.hover-profile-card {
+  background: #0d0d10;
+  border-color: #262626;
+}
+
+.ct-mention,
+.pin-badge {
+  background: #18181b;
+  border-color: #3f3f46;
+  color: #e4e4e7;
+}
+
+.ct-code {
+  background: #18181b;
+  color: #e4e4e7;
+}
+
+.ct-link {
+  color: #d4d4d8;
+}
+
+.toast {
+  background: #18181b;
+  border-color: #303036;
+  color: #f4f4f5;
+}
+
+.x-text,
+.ct-text {
+  color: #e4e4e7;
+}
+
+.x-time,
+.ct-time,
+.ct-subtitle,
+.mono-small,
+.stat-label {
+  color: #71717a;
+}
+
+.x-post:hover {
+  background: #141418;
+}

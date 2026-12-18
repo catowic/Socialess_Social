@@ -842,9 +842,7 @@ export default function App() {
   };
 
   const videos = feedItems.filter((i) => i.kind === "video");
-  const postsAndBildiriler = [...feedItems.filter((i) => i.kind === "post" || i.kind === "bildiri")].sort(
-    (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
-  );
+  const postsAndBildiriler = feedItems.filter((i) => i.kind === "post" || i.kind === "bildiri");
   const profileUser = selectedProfileId ? getUserById(selectedProfileId) : me ?? null;
   const profilePosts = profileUser
     ? [...feedItems.filter((i) => i.author_id === profileUser.node_id && (i.kind === "post" || i.kind === "bildiri"))].sort(
@@ -1405,7 +1403,6 @@ export default function App() {
                   }
                 }}
                 onReact={handleReact}
-                onTogglePin={handleTogglePin}
                 onDelete={handleDeleteFeed}
                 onOpenProfile={openUserProfile}
                 renderAvatar={renderAvatarWithHover}
@@ -1670,6 +1667,13 @@ export default function App() {
                       <div className="x-text">{item.content}</div>
                       {item.image_url && (
                         <img src={item.image_url} alt="Post medyası" className="post-media-img" />
+                      )}
+                      {isPrivileged && (
+                        <div className="x-post-actions">
+                          <button className="x-action-btn" onClick={() => handleTogglePin(item.id)}>
+                            <Pin size={13} /> {item.pinned ? "Sabiti Kaldır" : "Profile Sabitle"}
+                          </button>
+                        </div>
                       )}
                     </div>
                   </article>
