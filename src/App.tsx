@@ -38,6 +38,7 @@ import {
   Home,
   Settings,
 } from "lucide-react";
+import { DashboardSidebar } from "./components/ui/dashboard-sidebar";
 import "./App.css";
 
 interface PeerInfo {
@@ -951,165 +952,65 @@ export default function App() {
         )}
       </aside>
 
-      {/* 2. İkincil Discord-Tarzı Panel */}
-      <aside className="dc-sidebar">
-        <div className="sidebar-top">
-          <div className="sidebar-title-row">
-            <span className="app-name">Kordon P2P</span>
-            <span className="status-pill">
-              <span className={`status-dot ${online ? "online" : ""}`} />
-              {online ? "Çevrimiçi" : "Bağlanıyor"}
-            </span>
-          </div>
-
-          <div className="card-box">
-            <div className="card-label">
-              <span>Profilin</span>
-              <span className={`role-tag ${status?.role ?? "member"}`}>{status?.role ?? "member"}</span>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <div
-                className="x-avatar mine"
-                style={{ cursor: "pointer" }}
-                onClick={() => status && openUserProfile(status.node_id)}
-              >
-                {me?.avatar_url ? (
-                  <img src={me.avatar_url} alt={me.nickname} className="avatar-img" />
-                ) : (
-                  (status?.nickname ?? "K").slice(0, 1).toUpperCase()
-                )}
-              </div>
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>{status?.nickname}</div>
-                <div className="mono-small">{me?.bio || "Bio eklemek için özelleştir"}</div>
-              </div>
-            </div>
-            <div className="follow-stats">
-              <span><strong>{me?.followers.length ?? 0}</strong> Takipçi</span>
-              <span><strong>{me?.following.length ?? 0}</strong> Takip</span>
-            </div>
-            <button className="btn-secondary" onClick={openCustomizeModal}>
-              <Pencil size={13} /> Özelleştir
-            </button>
-          </div>
-
-          <div className="card-box">
-            <div className="card-label">
-              <span>Kişisel Anahtarım</span>
-              <button className="x-action-btn" onClick={() => setShowPersonalKey((v) => !v)}>
-                {showPersonalKey ? <EyeOff size={13} /> : <Eye size={13} />}
-              </button>
-            </div>
-            <div className="key-preview">
-              {showPersonalKey
-                ? status?.personal_key_hex || "..."
-                : "••••••••••••••••••••••••••••••••••••"}
-            </div>
-            <div className="btn-row">
-              <button
-                className="btn-primary"
-                style={{ flex: 1 }}
-                onClick={async () => {
-                  if (!status?.personal_key_hex) return;
-                  await navigator.clipboard.writeText(status.personal_key_hex);
-                  notify("Kişisel anahtarın panoya kopyalandı!");
-                }}
-              >
-                <Copy size={13} /> Paylaş / Kopyala
-              </button>
-              <button
-                className="btn-danger"
-                onClick={handleRotatePersonalKey}
-                title="Acil Durum: Anahtarı Değiştir"
-              >
-                <RefreshCw size={13} />
-              </button>
-            </div>
-            <button
-              className="btn-secondary"
-              onClick={() => {
-                setPairingCodeOut("");
-                setDeviceModalOpen(true);
-              }}
-            >
-              <Smartphone size={13} /> 2. Cihaz Anahtarlama
-            </button>
-          </div>
-
-          <div className="card-box">
-            <div className="card-label">
-              <span>Özel Mesajlar (DM)</span>
-              <button className="x-action-btn" onClick={handleTriggerBotPost} title="TestBot paylaşım yapsın">
-                Bot Test
-              </button>
-            </div>
-            {users.filter((u) => u.node_id !== status?.node_id).length === 0 ? (
-              <div className="x-time">Henüz başka kullanıcı yok.</div>
-            ) : (
-              users
-                .filter((u) => u.node_id !== status?.node_id)
-                .map((u) => (
-                  <button
-                    key={u.node_id}
-                    className={mainView === "dm" && dmPeerId === u.node_id ? "btn-primary" : "btn-secondary"}
-                    style={{ justifyContent: "space-between" }}
-                    onClick={() => openDmWith(u.node_id)}
-                  >
-                    <span>@{u.nickname}</span>
-                    <Mail size={13} />
-                  </button>
-                ))
-            )}
-          </div>
-
-          {mainView === "group" && activeGroup && (
-            <div className="card-box">
-              <div className="card-label">
-                <span>Grup Özel Anahtarı</span>
-                <button className="x-action-btn" onClick={() => setShowKey((v) => !v)}>
-                  {showKey ? <EyeOff size={13} /> : <Eye size={13} />}
-                </button>
-              </div>
-              <div className="key-preview">
-                {showKey ? activeGroup.key_hex : "••••••••••••••••••••••••••••••••••••"}
-              </div>
-              <button className="btn-primary" onClick={handleCopyInvite}>
-                <Copy size={13} /> Davet Bileti Kopyala
-              </button>
-              <div className="btn-row">
-                <button
-                  className="btn-secondary"
-                  style={{ flex: 1 }}
-                  onClick={async () => {
-                    await navigator.clipboard.writeText(activeGroup.key_hex);
-                    notify("Anahtar kopyalandı");
-                  }}
-                >
-                  <KeyRound size={13} /> Anahtar
-                </button>
-                <button
-                  className="btn-danger"
-                  onClick={async () => {
-                    await invoke("rotate_group_key", { groupId: activeGroup.id });
-                    await refreshGroups(activeGroup.id);
-                    notify("Anahtar yenilendi");
-                  }}
-                >
-                  <RefreshCw size={13} />
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className="sidebar-footer">
-          <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#94a3b8" }}>
-            <FolderLock size={13} />
-            <span>Yerel Depo Klasörü</span>
-          </div>
-          <div className="mono-small">{status?.depo_path ?? "./depo"}</div>
-        </div>
-      </aside>
+      {/* 2. Ana Menü Paneli (21st.dev DashboardSidebar uyarlaması) */}
+      <DashboardSidebar
+        nickname={status?.nickname ?? "Kordon P2P"}
+        role={status?.role ?? "member"}
+        online={online}
+        avatarUrl={me?.avatar_url}
+        followersCount={me?.followers.length ?? 0}
+        followingCount={me?.following.length ?? 0}
+        personalKeyHex={status?.personal_key_hex ?? ""}
+        depoPath={status?.depo_path ?? "./depo"}
+        mainView={mainView}
+        feedTab={feedTab}
+        videosCount={videos.length}
+        postsCount={postsAndBildiriler.length}
+        usersCount={users.length}
+        groups={groups}
+        activeGroupId={activeGroupId}
+        activeGroup={activeGroup}
+        dmUsers={users.filter((u) => u.node_id !== status?.node_id)}
+        dmPeerId={dmPeerId}
+        isPrivileged={isPrivileged}
+        isAdmin={isAdmin}
+        onSelectFeed={(tab) => {
+          setFeedTab(tab);
+          setMainView("feed");
+        }}
+        onSelectGroup={(groupId) => {
+          setActiveGroupId(groupId);
+          setMainView("group");
+        }}
+        onOpenGroupModal={() => setModalOpen(true)}
+        onSelectDm={(peerId) => openDmWith(peerId)}
+        onTriggerBotPost={handleTriggerBotPost}
+        onSelectView={(view) => setMainView(view)}
+        onOpenProfile={() => status && openUserProfile(status.node_id)}
+        onOpenCustomize={openCustomizeModal}
+        onOpenDeviceModal={() => {
+          setPairingCodeOut("");
+          setDeviceModalOpen(true);
+        }}
+        onCopyPersonalKey={async () => {
+          if (!status?.personal_key_hex) return;
+          await navigator.clipboard.writeText(status.personal_key_hex);
+          notify("Kişisel anahtarın panoya kopyalandı!");
+        }}
+        onRotatePersonalKey={handleRotatePersonalKey}
+        onCopyInvite={handleCopyInvite}
+        onCopyGroupKey={async () => {
+          if (!activeGroup) return;
+          await navigator.clipboard.writeText(activeGroup.key_hex);
+          notify("Anahtar kopyalandı");
+        }}
+        onRotateGroupKey={async () => {
+          if (!activeGroup) return;
+          await invoke("rotate_group_key", { groupId: activeGroup.id });
+          await refreshGroups(activeGroup.id);
+          notify("Anahtar yenilendi");
+        }}
+      />
 
       {/* 3. Ana İçerik Alanı */}
       <main className="x-main">
