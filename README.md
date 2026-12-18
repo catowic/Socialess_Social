@@ -1,15 +1,82 @@
-# Kordon P2P (Socialess_Social)
+<p align="center">
+  <img src="./docs/assets/hero-banner.jpg" alt="Kordon P2P Banner" width="100%" />
+</p>
 
-**Kordon P2P**, merkezi bir sunucuya ihtiyaç duymadan çalışan, **anahtar korumalı**, **uçtan uca şifreli** ve **yerel depolamalı (local-first)** bir P2P sosyal platform ve grup/DM sohbet masaüstü uygulamasıdır.
+<h1 align="center">Kordon P2P</h1>
+<p align="center">
+  <strong>Anahtar korumalı, uçtan uca şifreli, yerel depolamalı P2P sosyal platform ve grup/DM sohbet uygulaması</strong>
+</p>
 
-- **Backend / Ağ / Şifreleme:** Rust, **Tauri v2**, **Iroh 1.7** (QUIC + NAT delme + şifreli Relay)
-- **Kriptografi:** `HMAC-SHA256` el sıkışma doğrulaması + `ChaCha20-Poly1305` AEAD şifreleme
-- **Frontend:** React 19, TypeScript, Vite, `lucide-react` (koyu monochrome tema)
-- **Repo:** https://github.com/catowic/Socialess_Social
+<p align="center">
+  <a href="https://github.com/catowic/Socialess_Social/actions/workflows/build.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/catowic/Socialess_Social/build.yml?style=for-the-badge&label=Windows%20Build&color=18181b" alt="Build Status" />
+  </a>
+  <img src="https://img.shields.io/badge/Rust-stable-18181b?style=for-the-badge&logo=rust&logoColor=white" alt="Rust" />
+  <img src="https://img.shields.io/badge/Tauri-v2-18181b?style=for-the-badge&logo=tauri&logoColor=white" alt="Tauri v2" />
+  <img src="https://img.shields.io/badge/Iroh-1.7_QUIC-18181b?style=for-the-badge&color=27272a" alt="Iroh 1.7" />
+  <img src="https://img.shields.io/badge/React-19-18181b?style=for-the-badge&logo=react&logoColor=white" alt="React 19" />
+  <img src="https://img.shields.io/badge/Crypto-ChaCha20--Poly1305-18181b?style=for-the-badge&color=0f766e" alt="ChaCha20-Poly1305" />
+  <img src="https://img.shields.io/github/license/catowic/Socialess_Social?style=for-the-badge&color=18181b" alt="License" />
+</p>
+
+<p align="center">
+  <a href="#-arayüz-önizlemesi">Arayüz</a> ·
+  <a href="#-özellikler">Özellikler</a> ·
+  <a href="#-güvenlik-ve-p2p-mimarisi">Güvenlik</a> ·
+  <a href="#-yerel-depo-şeması">Yerel Depo</a> ·
+  <a href="#-kurulum-ve-çalıştırma">Kurulum</a> ·
+  <a href="#-yol-haritası">Yol Haritası</a>
+</p>
 
 ---
 
-## 1. Mimari Diyagram
+**Kordon P2P** (`Socialess_Social`), merkezi bir sunucuya ihtiyaç duymadan çalışan, **HMAC-SHA256 anahtar doğrulamalı**, **ChaCha20-Poly1305 uçtan uca şifreli** ve **local-first** (`./depo/`) bir masaüstü sosyal ağ ve mesajlaşma uygulamasıdır. Discord tarzı sabit ikon rayı, zengin metinli post/bildiri akışı, 10 saniyelik video highlight + 100 MB parçalama sistemi ve rol tabanlı Admin Paneli'ni tek bir koyu monochrome arayüzde birleştirir.
+
+---
+
+## 🖼️ Arayüz Önizlemesi
+
+<p align="center">
+  <img src="./docs/assets/ui-showcase.jpg" alt="Kordon P2P Monochrome UI Showcase" width="100%" />
+</p>
+
+| Alan | Tasarım & İşlev |
+| :--- | :--- |
+| **Minimal Sabit İkon Rayı** | `64px` genişliğinde, açılıp kapanmayan, hover ile isim gösteren `#0a0a0c` monochrome ray. En üstte çevrimiçi noktalı **Profil Avatarınız** yer alır. |
+| **Postlar & Bildiriler** | `comment-thread.tsx` uyarlaması: zengin metin (`**kalın**`, `*italik*`, `` `kod` ``, `@etiket`), resim/GIF ekleme, sıralama/filtreleme ve açılır-kapanır alt yorum dalları. |
+| **Videolar & Profil** | 10 saniyelik highlight seçimi, 100 MB parçalı video teklifi, X tarzı hover profil kartı ve YouTube tarzı banner + istatistikli kanal sayfası. |
+| **Statik Bildirim Zili** | Sağ üstte her zaman sabit durur; takip ettiğiniz kişiler paylaşım yaptığında veya DM geldiğinde sayaç güncellenir. |
+
+---
+
+## ✨ Özellikler
+
+- **Sosyal Akış (3 Sekme):**
+  - **Postlar & Bildiriler:** Zengin metin araç çubuğu (`Ctrl + Enter`), resim/GIF desteği (URL veya yerel dosya), `En Yeni / En Eski / Popüler` sıralama, `Tümü / Bildiri / Yanıtsız` filtreleri.
+  - **Videolar:** Harici `.mp4/.webm` URL veya yerel dosya yolu ile **10 saniyelik highlight** (`#t=başlangıç,bitiş`) ve **100 MB parçalı** indirme yapısı.
+  - **Takipleşme:** Ağdaki kullanıcılar, takipçi/takip sayıları, **Takip Et / Takiptesin**, **Profili Gör** ve **DM** kısayolları.
+- **Profil, Hover Kartı & Sabitleme (Pinleme):**
+  - Görünen ad, özel `@handle`, bio, profil resmi ve banner özelleştirme (**P2P üzerinden eşlere yayınlanır**).
+  - Post/video avatarının üzerine gelince açılan **Hover Profil Kartı** ve tıklayınca açılan **YouTube tarzı kanal sayfası**.
+  - **Sabitleme (Pinleme):** Yalnızca **profil sayfasında** (`authorized` / `admin` kullanıcılar için) aktiftir; ana akışta gösterilmez.
+- **Şifreli Gruplar & Birebir DM:**
+  - Her grup için 256-bit (32 bayt) özel anahtar; farklı Wi-Fi veya CGNAT ağları arasında **`krd1:...` davet bileti** ile bağlantı.
+  - Birebir şifreli **DM** ve isteğe bağlı 100 MB parçalı video teklifi.
+  - **`@TestBot` (Authorized):** Otomatik gönderi ve DM yanıtlarıyla özellikleri tek başınıza test etme imkanı.
+- **Yetkilendirme, Dashboard & Admin Paneli:**
+  - **Beğeni / Dislike** ve **Alt Yorumlar** yalnızca onaylanmış (`admin`, `authorized`, `react`/`comment`/`verified` yetkili) kullanıcılara açıktır.
+  - **Admin Rol Kilidi:** `admin` olan bir kullanıcı kendi rolünü düşüremez (hem UI hem Rust backend korumalı).
+  - **Denetim Kaydı (`depo/audit.jsonl`):** Kim ne zaman ne yaptı, kim hangi yetkiyi verdi.
+- **2 Cihazlı Hesap Anahtarlama:**
+  - `krd-dev1:...` koduyla aynı hesap en fazla **2 cihazda** eşzamanlı kullanılabilir.
+
+---
+
+## 🔒 Güvenlik ve P2P Mimarisi
+
+<p align="center">
+  <img src="./docs/assets/security-flow.jpg" alt="Kordon P2P Encrypted Networking Flow" width="100%" />
+</p>
 
 ```mermaid
 flowchart LR
@@ -18,108 +85,27 @@ flowchart LR
     Core --> Crypto["Şifreleme & HMAC (crypto.rs)"]
     Core --> Net["Iroh P2P Düğümü (network.rs)"]
     Net <-->|"QUIC / NAT Delme / N0 Relay (kordon-p2p/1.0)"| Peer["Diğer Kullanıcı Cihazları"]
-    Peer <-->|"İsteğe Bağlı Şifreli Sync (kordon-sync/1.0)"| Srv["kordon-server (Headless Rust)"]
+    Peer <-->|"İsteğe Bağlı Kör Sync (kordon-sync/1.0)"| Srv["kordon-server (Headless Rust)"]
 ```
 
----
-
-## 2. Proje Dizin Yapısı
-
-```text
-p2p-chat-rs/
-├── .github/workflows/build.yml        # GitHub Actions: Windows .exe + kordon-server.exe derleme
-├── .gitignore                         # depo/, server_depo/, target/, node_modules/, dist/ hariç
-├── index.html                         # Vite giriş HTML
-├── package.json                       # React / Vite / Tauri CLI bağımlılıkları
-├── tsconfig.json
-├── vite.config.ts                     # depo/ ve src-tauri/ watch hariç tutmaları
-├── src/
-│   ├── main.tsx                       # React root
-│   ├── index.css                      # Koyu monochrome temel stiller (#0a0a0c)
-│   ├── App.css                        # Tüm arayüz + monochrome tema stilleri
-│   ├── App.tsx                        # Ana uygulama (sol ikon rayı, video, DM, profil, admin)
-│   └── components/ui/
-│       ├── comment-thread.tsx         # Zengin metinli Post & Bildiri akışı ve yanıt dalları
-│       └── dashboard-sidebar.tsx      # Alternatif akordeon yan menü bileşeni (yedek)
-└── src-tauri/
-    ├── Cargo.toml                     # default-run = "kordon-p2p"
-    ├── build.rs
-    ├── tauri.conf.json
-    ├── .taurignore                    # depo/ değişimlerinde tauri dev yeniden başlamasını önler
-    ├── capabilities/default.json
-    ├── icons/icon.ico
-    └── src/
-        ├── main.rs                    # Masaüstü giriş noktası
-        ├── lib.rs                     # Tauri state, IPC komutları ve temiz kapanış
-        ├── crypto.rs                  # Anahtar üretimi, HMAC-SHA256, ChaCha20-Poly1305
-        ├── storage.rs                 # depo/ yönetimi, modeller, 100 MB parçalama
-        ├── network.rs                 # Iroh 1.7 Endpoint, P2P senkronizasyon, davet bileti
-        └── bin/
-            └── kordon-server.rs       # Headless şifreli sync düğümü (kordon-sync/1.0)
-```
-
----
-
-## 3. Özellikler
-
-### Arayüz & Tema
-- **Minimal Sabit İkon Rayı (`64px`):** En solda açılıp kapanmayan, hover ile isim gösteren koyu monochrome ikon rayı (`#0a0a0c` / `#262626`).
-  - En üstte **Profil Avatarınız** (çevrimiçi göstergesiyle); tıklandığında açılan menüden *Profilimi Gör*, *Profili Özelleştir*, *2. Cihaz Anahtarlama*, *TestBot Gönderi Yapsın*, *Kişisel Anahtarım* (göster/kopyala/acil değiştir) ve `depo/` yoluna erişilir.
-  - **Ana Akış**, **Özel Mesajlar (DM)**, **Dashboard**, **Admin Paneli**, **Şifreli Gruplar**, **`+` (Grup Kur / Katıl)** ve en altta **Profil Ayarları**.
-- **Sağ Üstte Statik Bildirim Zili:** Bildirim olmasa bile sağ üst köşede sabit durur. Takip ettiğiniz kişiler paylaşım yaptığında veya DM geldiğinde okunmamış sayaç güncellenir.
-
-### Sosyal Platform (Ana Akış — 3 Sekme)
-1. **Postlar & Bildiriler (`comment-thread.tsx`):**
-   - **Post** veya vurgulu **Bildiri** (isteğe bağlı başlıklı) paylaşımı.
-   - Zengin metin araç çubuğu ve işleyici: `**kalın**`, `*italik*`, `` `kod` ``, `@etiket` ve tıklanabilir bağlantılar; `Ctrl + Enter` ile gönderme.
-   - **Resim ve GIF ekleme** (URL veya bilgisayardan dosya seçerek).
-   - **Sıralama:** `En Yeni`, `En Eski`, `Popüler`.
-   - **Filtre:** `Tümü`, `Bildiri`, `Yanıtsız`.
-   - **Alt Yorum Zinciri:** Açılır-kapanır ince çizgili yanıt dalları; **yalnızca `admin`, `authorized` veya `comment` / `verified` yetkili kullanıcılar yorum yapabilir**.
-   - **Beğeni / Dislike:** **Yalnızca onaylanmış (`admin`, `authorized`, `react` / `verified` yetkili) kullanıcılar** beğeni veya dislike atabilir; P2P ağına yayınlanır.
-2. **Videolar (YouTube Tarzı):**
-   - Video URL (`.mp4` / `.webm`) veya yerel dosya yolu ile paylaşım.
-   - **10 Saniyelik Highlight Seçimi:** Yükleyen kişi başlangıç saniyesini belirler (`#t=başlangıç,bitiş`).
-   - **100 MB Parçalı Sistem:** Yerel video dosyaları `depo/media/<media_id>/part_X.bin` olarak 100 MB parçalara bölünür; kullanıcılar yalnızca **İndir** dediğinde işaretlenir/indirilir.
-3. **Takipleşme:**
-   - Ağdaki tüm kullanıcılar, takipçi/takip sayıları, **Takip Et / Takiptesin**, **Profili Gör** ve **DM** kısayolları.
-
-### Profil, Hover Kartı & Sabitleme (Pinleme)
-- **Profil Özelleştirme:** Görünen ad, özel `@handle` kullanıcı ismi, bio, profil resmi ve banner (URL veya yerel dosya). Değişiklikler P2P eşlere yayınlanır.
-- **Hover Profil Kartı:** Post veya videolardaki profil resminin üzerine gelindiğinde banner, avatar, bio, takip/takipçi sayısı, **DM**, **Takip Et** ve **Profili Gör** içeren açılır önizleme kartı gösterilir.
-- **YouTube Tarzı Profil / Kanal Sayfası:** Geniş banner, avatar, `@handle`, rol rozeti, bio, istatistikler (Takipçi, Takip, Post, Video) ve kullanıcının videoları ile postları.
-- **Sabitleme (Pinleme):** Yalnızca **profil sayfasında** (`authorized` / `admin` kullanıcılar için) aktiftir; ana akışta gösterilmez.
-
-### Şifreli Gruplar & Birebir DM
-- **Şifreli Gruplar:** Her grup oluşturulduğunda 256-bit (32 bayt) özel anahtar üretilir. Üyeler `krd1:...` davet biletiyle farklı Wi-Fi veya CGNAT ağlarından doğrudan katılabilir.
-- **Özel Mesajlar (DM):** Kişi seçme çubuğu, Hover kartı veya Profil sayfası üzerinden 1'e 1 şifreli mesaj ve 100 MB parçalı video teklifi gönderilebilir.
-- **Authorized `@TestBot`:** Açılışta otomatik oluşturulur; gönderi paylaşabilir ve DM'lere otomatik yanıt vererek özellikleri tek başınıza test etmenizi sağlar.
-
-### Yönetim & 2 Cihazlı Hesap Anahtarlama
-- **Dashboard (`admin` / `authorized`):** Post, video, bildiri, kullanıcı, şifreli grup ve denetim olayı sayıları + son aktiviteler.
-- **Admin Paneli (`admin`):** Kullanıcı rolleri (`member`, `authorized`, `admin`) ve tekil yetki anahtarları (`post`, `video`, `bildiri`, `comment`, `react`, `moderate`, `view_dashboard`, `manage_roles`) yönetimi + tam denetim kaydı (`depo/audit.jsonl`).
-- **Admin Rol Kilidi:** `admin` olan bir kullanıcı kendi rolünü düşüremez (arayüzde ve Rust backend'de engellidir).
-- **2 Cihazlı Hesap Anahtarlama:** `krd-dev1:...` kodu üretilerek aynı hesap en fazla **2 cihazda** eşzamanlı kullanılabilir.
-
----
-
-## 4. Güvenlik Modeli
-
-| Katman | Yöntem |
+| Katman | Teknoloji / Yöntem |
 | :--- | :--- |
-| Taşıma | Iroh 1.7 QUIC (TLS 1.3 tabanlı, NAT delme + N0 şifreli relay) |
-| Erişim Kontrolü | `HMAC-SHA256(group_key, "kordon-auth-v1\|" + group_id + "\|" + nonce + "\|" + sender_id)` |
-| Mesaj Şifreleme | `ChaCha20-Poly1305` (rastgele 12 bayt nonce, `group_id` AAD) |
-| Anahtar Yenileme | Grup anahtarı (`rotate_group_key`) ve acil kişisel anahtar (`rotate_personal_key`) |
-| Port Kapanışı | Uygulama kapanırken (`RunEvent::Exit`) ve `kordon-server`'da `Ctrl+C` ile `endpoint.close().await` |
+| **Taşıma** | Iroh 1.7 QUIC (TLS 1.3 tabanlı, otomatik NAT delme + N0 şifreli relay) |
+| **Erişim Doğrulama** | `HMAC-SHA256(group_key, "kordon-auth-v1\|" + group_id + "\|" + nonce + "\|" + sender_id)` |
+| **Mesaj Şifreleme** | `ChaCha20-Poly1305` (rastgele 12 bayt nonce, `group_id` AAD) |
+| **Anahtar Yönetimi** | Grup anahtarı (`rotate_group_key`) ve acil kişisel anahtar (`rotate_personal_key`) |
+| **Temiz Port Kapanışı** | `RunEvent::Exit` ve `kordon-server` üzerinde `Ctrl+C` ile `endpoint.close().await` |
 
-Geçerli grup anahtarına sahip olmayan rastgele bağlantılar el sıkışma aşamasında anında reddedilir.
+> Anahtara sahip olmayan rastgele bağlantılar el sıkışma aşamasında anında reddedilir.
 
 ---
 
-## 5. Yerel `depo/` Klasörü Yapısı
+## 💾 Yerel `depo/` Şeması
 
-Uygulama tüm verileri proje kökündeki `depo/` klasöründe tutar (Git'e gönderilmez):
+<details>
+<summary><strong><code>depo/</code> klasör yapısını görmek için tıklayın</strong></summary>
+
+Tüm veriler proje kökündeki `depo/` klasöründe tutulur ve `.gitignore` ile GitHub'a gönderilmez:
 
 ```text
 depo/
@@ -134,51 +120,66 @@ depo/
 └── media/<media_id>/      # 100 MB parçalara bölünmüş videolar (part_0.bin, ...)
 ```
 
----
-
-## 6. P2P Protokolü ve `kordon-server`
-
-### Masaüstü Düğüm Protokolü (`ALPN = "kordon-p2p/1.0"`)
-Her çift yönlü QUIC akışında `4 bayt big-endian uzunluk + JSON WirePacket` taşınır:
-- `Handshake`: `group_id`, `sender_id`, `sender_name`, `sender_addr_json`, `nonce_hex`, `hmac_hex`
-- `WireAction`:
-  - `JoinPing`
-  - `Message { msg_id, ciphertext_b64 }`
-  - `FeedPublish { ciphertext_b64 }`
-  - `ProfileUpdate { ciphertext_b64 }`
-  - `FeedReaction { ciphertext_b64 }`
-  - `DirectMessage { ciphertext_b64 }`
-
-### Davet & Cihaz Kodları
-- **Grup Davet Bileti (`krd1:<base64url>`):** `group_id`, `group_name`, `key_hex`, `host_node_id`, `host_name`, `host_addr`
-- **2. Cihaz Kodu (`krd-dev1:<base64url>`):** `nickname`, `secret_key_hex`, `role`, `bio`, `avatar_url`, `banner_url`, `source_node_id`
-
-### `kordon-server` (`ALPN = "kordon-sync/1.0"`)
-Şifreli blob'ları kör olarak saklayıp geri verebilen (`SyncRequest::Push`, `SyncRequest::Pull`) hafif headless Rust düğümüdür. `server_depo/server.key` dosyasını kullanır ve `Ctrl+C` ile tüm portları kapatır.
+</details>
 
 ---
 
-## 7. Tauri IPC Komut Referansı (`src-tauri/src/lib.rs`)
+## 🧩 Proje Yapısı & Tauri IPC Referansı
+
+<details>
+<summary><strong>Proje dizin ağacını görmek için tıklayın</strong></summary>
+
+```text
+p2p-chat-rs/
+├── .github/workflows/build.yml        # Otomatik Windows .exe + kordon-server.exe derleme
+├── docs/assets/                       # README görselleri (banner, ui, security)
+├── src/
+│   ├── main.tsx                       # React root
+│   ├── index.css                      # Koyu monochrome temel tema (#0a0a0c)
+│   ├── App.css                        # Arayüz + monochrome tema stilleri
+│   ├── App.tsx                        # Sol ikon rayı, video, DM, profil, admin, dashboard
+│   └── components/ui/
+│       ├── comment-thread.tsx         # Post & Bildiri akışı ve alt yorum dalları
+│       └── dashboard-sidebar.tsx      # Alternatif akordeon menü bileşeni
+└── src-tauri/
+    ├── Cargo.toml                     # default-run = "kordon-p2p"
+    ├── tauri.conf.json
+    ├── .taurignore                    # depo/ değişimlerinde dev restart döngüsünü önler
+    └── src/
+        ├── main.rs                    # Masaüstü giriş noktası
+        ├── lib.rs                     # Tauri state, IPC komutları ve temiz kapanış
+        ├── crypto.rs                  # HMAC-SHA256 & ChaCha20-Poly1305
+        ├── storage.rs                 # depo/ yönetimi ve 100 MB parçalama
+        ├── network.rs                 # Iroh 1.7 Endpoint ve P2P senkronizasyon
+        └── bin/kordon-server.rs       # Headless şifreli sync düğümü (kordon-sync/1.0)
+```
+
+</details>
+
+<details>
+<summary><strong>Tauri IPC Komut Referansını görmek için tıklayın</strong></summary>
 
 | Kategori | Komutlar |
 | :--- | :--- |
-| Kimlik & Profil | `get_status`, `set_nickname`, `update_profile`, `rotate_personal_key`, `create_device_pairing_code`, `link_second_device` |
-| Gruplar | `list_groups`, `create_group`, `rotate_group_key`, `get_invite_ticket`, `join_group_with_ticket`, `get_messages`, `send_message` |
-| Akış & Video | `get_feed`, `publish_feed_item`, `react_feed_item`, `toggle_pin_feed_item`, `delete_feed_item`, `download_video_chunks` |
-| DM | `get_dms`, `send_dm`, `download_dm_attachment` |
-| Takip & Bildirim | `list_users`, `toggle_follow`, `get_notifications`, `mark_notifications_read` |
-| Yönetim & Test | `set_user_role`, `get_audit_logs`, `get_dashboard_stats`, `trigger_test_bot_post` |
+| **Kimlik & Profil** | `get_status`, `set_nickname`, `update_profile`, `rotate_personal_key`, `create_device_pairing_code`, `link_second_device` |
+| **Gruplar** | `list_groups`, `create_group`, `rotate_group_key`, `get_invite_ticket`, `join_group_with_ticket`, `get_messages`, `send_message` |
+| **Akış & Video** | `get_feed`, `publish_feed_item`, `react_feed_item`, `toggle_pin_feed_item`, `delete_feed_item`, `download_video_chunks` |
+| **DM** | `get_dms`, `send_dm`, `download_dm_attachment` |
+| **Takip & Bildirim** | `list_users`, `toggle_follow`, `get_notifications`, `mark_notifications_read` |
+| **Yönetim & Test** | `set_user_role`, `get_audit_logs`, `get_dashboard_stats`, `trigger_test_bot_post` |
+
+</details>
 
 ---
 
-## 8. Kurulum, Çalıştırma ve Derleme (Windows)
+## 🚀 Kurulum ve Çalıştırma
 
-### Gereksinimler
-- **Node.js** (v20+ önerilir)
+### Gereksinimler (Windows)
+- **Node.js** (v20+)
 - **Rust** (`stable-x86_64-pc-windows-msvc`)
 - **Visual Studio 2022 Build Tools / Community** (C++ Masaüstü Geliştirme — `vcvars64.bat`)
 
-### Yerel Geliştirme (Test)
+### Geliştirme Modu
 ```bat
 call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
 cd C:\Users\catowic_\Documents\AI\p2p-chat-rs
@@ -186,47 +187,36 @@ npm install
 npm run tauri dev
 ```
 
-### Frontend & Rust Testleri
+### Build & Test
 ```bat
 npm run build
 cd src-tauri
 cargo test
 ```
 
-### Sunucu (`kordon-server`) Çalıştırma
+### `kordon-server` Çalıştırma
 ```bat
 cd src-tauri
 cargo run --bin kordon-server
 ```
 
-### `.exe` Üretme
-```bat
-npm run tauri build
-```
-Çıktılar `src-tauri/target/release/` altında oluşur (`kordon-p2p.exe`, `kordon-server.exe`).
+### GitHub Actions'tan `.exe` İndirme
+Her `main` push işleminde `.github/workflows/build.yml` otomatik çalışır.
+**Actions → en son yeşil `Kordon P2P Build` → Artifacts → `kordon-p2p-windows`** paketinden hem `kordon-p2p.exe` hem `kordon-server.exe` indirilebilir.
 
 ---
 
-## 9. GitHub Actions CI/CD
+## 🗺️ Yol Haritası
 
-Her `main` push işleminde `.github/workflows/build.yml` otomatik çalışır:
-1. `npm ci` & `npm run build`
-2. `cargo test`
-3. `cargo build --release --bin kordon-server`
-4. `npm run tauri build -- --no-bundle`
-5. `kordon-p2p.exe` ve `kordon-server.exe` dosyalarını **Actions → Artifacts → `kordon-p2p-windows`** olarak yükler.
-
----
-
-## 10. Bilinen Eksikler ve Yol Haritası
-
-- **Gerçek Ağ Üzerinden 100 MB Parça İndirme:** Yerel parçalama çalışıyor; ancak karşı cihazdan `part_X.bin` dosyalarını QUIC stream ile çeken ağ isteği (`ChunkRequest`/`ChunkResponse`) henüz bağlanmadı.
-- **Takip & Yetki P2P Yayını:** Takip etme ve Admin Paneli yetki değişiklikleri henüz diğer cihazlara otomatik yayınlanmıyor.
-- **Masaüstü `kordon-server` Bağlantı Kutusu:** `kordon-server` hazır; ancak masaüstü arayüzüne sunucu adresi girip otomatik çevrimdışı Push/Pull yapma akışı henüz eklenmedi.
-- **Sonraki Planlar:** Kategorili arama & etiket filtreleme, Windows sistem bildirimleri & ses, mobil uygulama (iOS/Android) ve daha geniş entegrasyon testleri.
+- [ ] Gerçek ağ üzerinden 100 MB video parça transferi (`ChunkRequest` / `ChunkResponse`)
+- [ ] Takip etme ve Admin yetki değişikliklerinin P2P yayını
+- [ ] Masaüstü arayüzüne `kordon-server` adres/sync bağlantısı eklenmesi
+- [ ] Kategorili arama ve `#hashtag` filtreleme
+- [ ] Windows masaüstü bildirimleri ve ses uyarıları
+- [ ] Mobil uygulama (Android / iOS)
 
 ---
 
-## Lisans
+## 📄 Lisans
 
-Bu depo [LICENSE](LICENSE) dosyasında belirtilen lisans altında dağıtılmaktadır.
+Bu proje [LICENSE](LICENSE) dosyasında belirtilen lisans altında dağıtılmaktadır.
