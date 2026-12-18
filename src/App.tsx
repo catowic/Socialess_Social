@@ -34,11 +34,10 @@ import {
   Image as ImageIcon,
   Pin,
   Smartphone,
-  Menu,
   Home,
   Settings,
+  User,
 } from "lucide-react";
-import { DashboardSidebar } from "./components/ui/dashboard-sidebar";
 import "./App.css";
 
 interface PeerInfo {
@@ -191,6 +190,8 @@ export default function App() {
   const [groupReplyTo, setGroupReplyTo] = useState<ChatMessage | null>(null);
   const [showKey, setShowKey] = useState(false);
   const [showPersonalKey, setShowPersonalKey] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [groupKeyOpen, setGroupKeyOpen] = useState(false);
   const [railTooltip, setRailTooltip] = useState<{ label: string; top: number; left: number } | null>(null);
 
   const showRailTip = (e: React.MouseEvent<HTMLElement>, label: string) => {
@@ -856,19 +857,31 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      {/* 1. Minimal Sabit İkon Sidebar (Açılmaz, hover ile isim gösterir) */}
+      {/* 1. Minimal Sabit İkon Sidebar (DC tarzı: Profil avatarı, Akış, DM, Gruplar, Ayarlar) */}
       <aside className="dc-rail">
         <div
           className="rail-brand"
-          onMouseEnter={(e) => showRailTip(e, "Kordon P2P")}
+          style={{ position: "relative" }}
+          onMouseEnter={(e) => showRailTip(e, `${status?.nickname ?? "Profil"} (${status?.role ?? "member"})`)}
           onMouseLeave={hideRailTip}
         >
-          <Menu size={22} strokeWidth={1.75} />
+          <button
+            className="rail-avatar-btn"
+            onClick={() => setProfileMenuOpen((v) => !v)}
+            aria-label="Profil Menüsü"
+          >
+            {me?.avatar_url ? (
+              <img src={me.avatar_url} alt={me.nickname} className="avatar-img" />
+            ) : (
+              (status?.nickname ?? "K").slice(0, 1).toUpperCase()
+            )}
+          </button>
+          <span className={`rail-avatar-status ${online ? "online" : ""}`} />
         </div>
 
         <nav className="rail-nav">
           <button
-            className={`rail-group-btn ${mainView === "feed" ? "active" : ""}`}
+            className="rail-group-btn"
             onClick={() => setMainView("feed")}
             onMouseEnter={(e) => showRailTip(e, "Ana Akış")}
             onMouseLeave={hideRailTip}
@@ -877,9 +890,25 @@ export default function App() {
             <Home size={20} strokeWidth={1.75} />
           </button>
 
+          <button
+            className="rail-group-btn"
+            onClick={() => {
+              if (!dmPeerId) {
+                const firstPeer = users.find((u) => u.node_id !== status?.node_id);
+                if (firstPeer) setDmPeerId(firstPeer.node_id);
+              }
+              setMainView("dm");
+            }}
+            onMouseEnter={(e) => showRailTip(e, "Özel Mesajlar (DM)")}
+            onMouseLeave={hideRailTip}
+            aria-label="Özel Mesajlar"
+          >
+            <Mail size={20} strokeWidth={1.75} />
+          </button>
+
           {isPrivileged && (
             <button
-              className={`rail-group-btn ${mainView === "dashboard" ? "active" : ""}`}
+              className="rail-group-btn"
               onClick={() => setMainView("dashboard")}
               onMouseEnter={(e) => showRailTip(e, "Dashboard")}
               onMouseLeave={hideRailTip}
@@ -891,7 +920,7 @@ export default function App() {
 
           {isAdmin && (
             <button
-              className={`rail-group-btn ${mainView === "admin" ? "active" : ""}`}
+              className="rail-group-btn"
               onClick={() => setMainView("admin")}
               onMouseEnter={(e) => showRailTip(e, "Admin Paneli")}
               onMouseLeave={hideRailTip}
@@ -906,9 +935,10 @@ export default function App() {
           {groups.map((g) => (
             <button
               key={g.id}
-              className={`rail-group-btn ${mainView === "group" && g.id === activeGroupId ? "active" : ""}`}
+              className="rail-group-btn"
               onClick={() => {
                 setActiveGroupId(g.id);
+                setGroupKeyOpen(false);
                 setMainView("group");
               }}
               onMouseEnter={(e) => showRailTip(e, `Grup: ${g.name}`)}
@@ -942,7 +972,7 @@ export default function App() {
           </button>
         </div>
 
-        {railTooltip && (
+        {railTooltip && !profileMenuOpen && (
           <div
             className="rail-tooltip"
             style={{ top: railTooltip.top, left: railTooltip.left }}
@@ -952,65 +982,107 @@ export default function App() {
         )}
       </aside>
 
-      {/* 2. Ana Menü Paneli (21st.dev DashboardSidebar uyarlaması) */}
-      <DashboardSidebar
-        nickname={status?.nickname ?? "Kordon P2P"}
-        role={status?.role ?? "member"}
-        online={online}
-        avatarUrl={me?.avatar_url}
-        followersCount={me?.followers.length ?? 0}
-        followingCount={me?.following.length ?? 0}
-        personalKeyHex={status?.personal_key_hex ?? ""}
-        depoPath={status?.depo_path ?? "./depo"}
-        mainView={mainView}
-        feedTab={feedTab}
-        videosCount={videos.length}
-        postsCount={postsAndBildiriler.length}
-        usersCount={users.length}
-        groups={groups}
-        activeGroupId={activeGroupId}
-        activeGroup={activeGroup}
-        dmUsers={users.filter((u) => u.node_id !== status?.node_id)}
-        dmPeerId={dmPeerId}
-        isPrivileged={isPrivileged}
-        isAdmin={isAdmin}
-        onSelectFeed={(tab) => {
-          setFeedTab(tab);
-          setMainView("feed");
-        }}
-        onSelectGroup={(groupId) => {
-          setActiveGroupId(groupId);
-          setMainView("group");
-        }}
-        onOpenGroupModal={() => setModalOpen(true)}
-        onSelectDm={(peerId) => openDmWith(peerId)}
-        onTriggerBotPost={handleTriggerBotPost}
-        onSelectView={(view) => setMainView(view)}
-        onOpenProfile={() => status && openUserProfile(status.node_id)}
-        onOpenCustomize={openCustomizeModal}
-        onOpenDeviceModal={() => {
-          setPairingCodeOut("");
-          setDeviceModalOpen(true);
-        }}
-        onCopyPersonalKey={async () => {
-          if (!status?.personal_key_hex) return;
-          await navigator.clipboard.writeText(status.personal_key_hex);
-          notify("Kişisel anahtarın panoya kopyalandı!");
-        }}
-        onRotatePersonalKey={handleRotatePersonalKey}
-        onCopyInvite={handleCopyInvite}
-        onCopyGroupKey={async () => {
-          if (!activeGroup) return;
-          await navigator.clipboard.writeText(activeGroup.key_hex);
-          notify("Anahtar kopyalandı");
-        }}
-        onRotateGroupKey={async () => {
-          if (!activeGroup) return;
-          await invoke("rotate_group_key", { groupId: activeGroup.id });
-          await refreshGroups(activeGroup.id);
-          notify("Anahtar yenilendi");
-        }}
-      />
+      {/* Profile Avatar'a Basınca Açılan Menü */}
+      {profileMenuOpen && (
+        <>
+          <div className="ds-backdrop" onClick={() => setProfileMenuOpen(false)} />
+          <div className="rail-profile-popover">
+            <div className="sidebar-title-row">
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{status?.nickname}</div>
+                <div className="x-time">{online ? "P2P Çevrimiçi" : "Bağlanıyor"}</div>
+              </div>
+              <span className={`role-tag ${status?.role ?? "member"}`}>{status?.role ?? "member"}</span>
+            </div>
+
+            <div className="follow-stats">
+              <span><strong>{me?.followers.length ?? 0}</strong> Takipçi</span>
+              <span><strong>{me?.following.length ?? 0}</strong> Takip</span>
+            </div>
+
+            <div className="ds-dropdown-sep" />
+
+            <button
+              className="ds-dropdown-item"
+              onClick={() => {
+                setProfileMenuOpen(false);
+                if (status) openUserProfile(status.node_id);
+              }}
+            >
+              <User size={14} /> Profilimi Gör
+            </button>
+            <button
+              className="ds-dropdown-item"
+              onClick={() => {
+                setProfileMenuOpen(false);
+                openCustomizeModal();
+              }}
+            >
+              <Pencil size={14} /> Profili Özelleştir
+            </button>
+            <button
+              className="ds-dropdown-item"
+              onClick={() => {
+                setProfileMenuOpen(false);
+                setPairingCodeOut("");
+                setDeviceModalOpen(true);
+              }}
+            >
+              <Smartphone size={14} /> 2. Cihaz Anahtarlama
+            </button>
+            <button
+              className="ds-dropdown-item"
+              onClick={() => {
+                setProfileMenuOpen(false);
+                handleTriggerBotPost();
+              }}
+            >
+              <Sparkles size={14} /> TestBot Gönderi Yapsın
+            </button>
+
+            <div className="ds-dropdown-sep" />
+
+            <div className="ds-panel-label">
+              <span>Kişisel Anahtarım</span>
+              <button
+                className="x-action-btn"
+                onClick={() => setShowPersonalKey((v) => !v)}
+              >
+                {showPersonalKey ? <EyeOff size={12} /> : <Eye size={12} />}
+              </button>
+            </div>
+            <div className="ds-key-box">
+              {showPersonalKey
+                ? status?.personal_key_hex || "..."
+                : "••••••••••••••••••••••••••••"}
+            </div>
+            <div className="ds-key-actions">
+              <button
+                className="ds-mini-btn primary"
+                onClick={async () => {
+                  if (!status?.personal_key_hex) return;
+                  await navigator.clipboard.writeText(status.personal_key_hex);
+                  notify("Kişisel anahtarın panoya kopyalandı!");
+                }}
+              >
+                <Copy size={12} /> Kopyala
+              </button>
+              <button
+                className="ds-mini-btn danger"
+                onClick={handleRotatePersonalKey}
+                title="Acil Durum: Anahtarı Değiştir"
+              >
+                <RefreshCw size={12} />
+              </button>
+            </div>
+
+            <div className="ds-depo-line" style={{ padding: "4px 0 0 0" }} title={status?.depo_path}>
+              <FolderLock size={12} />
+              <span className="ds-depo-path">{status?.depo_path ?? "./depo"}</span>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* 3. Ana İçerik Alanı */}
       <main className="x-main">
@@ -1039,6 +1111,14 @@ export default function App() {
           </div>
 
           <div className="header-right">
+            {mainView === "group" && activeGroup && (
+              <button
+                className="btn-secondary"
+                onClick={() => setGroupKeyOpen((v) => !v)}
+              >
+                <KeyRound size={13} /> Grup Anahtarı
+              </button>
+            )}
             <div className="e2ee-badge">
               <ShieldCheck size={14} />
               Iroh P2P • Anahtar Korumalı
@@ -1079,6 +1159,48 @@ export default function App() {
               )}
             </div>
           </div>
+
+          {groupKeyOpen && mainView === "group" && activeGroup && (
+            <>
+              <div className="ds-backdrop" onClick={() => setGroupKeyOpen(false)} />
+              <div className="group-key-popover">
+                <div className="ds-panel-label">
+                  <span>{activeGroup.name} — Grup Anahtarı</span>
+                  <button className="x-action-btn" onClick={() => setShowKey((v) => !v)}>
+                    {showKey ? <EyeOff size={12} /> : <Eye size={12} />}
+                  </button>
+                </div>
+                <div className="ds-key-box">
+                  {showKey ? activeGroup.key_hex : "••••••••••••••••••••••••••••"}
+                </div>
+                <button className="ds-mini-btn primary" onClick={handleCopyInvite}>
+                  <Copy size={12} /> Davet Bileti Kopyala
+                </button>
+                <div className="ds-key-actions">
+                  <button
+                    className="ds-mini-btn"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(activeGroup.key_hex);
+                      notify("Anahtar kopyalandı");
+                    }}
+                  >
+                    <KeyRound size={12} /> Anahtar
+                  </button>
+                  <button
+                    className="ds-mini-btn danger"
+                    onClick={async () => {
+                      await invoke("rotate_group_key", { groupId: activeGroup.id });
+                      await refreshGroups(activeGroup.id);
+                      notify("Anahtar yenilendi");
+                    }}
+                    title="Anahtarı Yenile"
+                  >
+                    <RefreshCw size={12} />
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
         </header>
 
         {/* GÖRÜNÜM 1: ANA AKIŞ */}
@@ -1431,8 +1553,30 @@ export default function App() {
         )}
 
         {/* GÖRÜNÜM: ÖZEL BİREBİR DM (+ 100MB Parçalı Video Teklifi) */}
-        {mainView === "dm" && dmPeerId && (
+        {mainView === "dm" && (
           <>
+            <div className="dm-peer-bar">
+              {users.filter((u) => u.node_id !== status?.node_id).length === 0 ? (
+                <span className="x-time">Henüz DM atılabilecek kullanıcı yok.</span>
+              ) : (
+                users
+                  .filter((u) => u.node_id !== status?.node_id)
+                  .map((u) => (
+                    <button
+                      key={u.node_id}
+                      className={dmPeerId === u.node_id ? "btn-primary" : "btn-secondary"}
+                      onClick={() => setDmPeerId(u.node_id)}
+                    >
+                      @{u.nickname}
+                    </button>
+                  ))
+              )}
+              <button className="btn-secondary" style={{ marginLeft: "auto" }} onClick={handleTriggerBotPost}>
+                <Sparkles size={13} /> Bot Test
+              </button>
+            </div>
+            {dmPeerId && (
+            <>
             <section className="x-composer">
               <textarea
                 className="composer-textarea"
@@ -1502,6 +1646,8 @@ export default function App() {
                 ))
               )}
             </section>
+            </>
+            )}
           </>
         )}
 

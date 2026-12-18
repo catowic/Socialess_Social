@@ -1503,3 +1503,86 @@
   white-space: nowrap;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+
+/* Minimal rail profil avatarı & açılır menü + DM seçici */
+.rail-avatar-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1.5px solid #2e3342;
+  background: linear-gradient(135deg, #4f46e5, #0ea5e9);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  transition: border-color 0.14s ease, transform 0.14s ease;
+}
+
+.rail-avatar-btn:hover {
+  border-color: #ffffff;
+  transform: scale(1.04);
+}
+
+.rail-avatar-status {
+  position: absolute;
+  right: 11px;
+  bottom: 9px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid #0a0a0c;
+  background: #f59e0b;
+}
+
+.rail-avatar-status.online {
+  background: #22c55e;
+}
+
+.rail-profile-popover {
+  position: fixed;
+  top: 10px;
+  left: 72px;
+  width: 280px;
+  background: #13151d;
+  border: 1px solid #272b3a;
+  border-radius: 12px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.7);
+  padding: 14px;
+  z-index: 9998;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dm-peer-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 20px;
+  border-bottom: 1px solid #1e2330;
+  background: #11141c;
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.group-key-popover {
+  position: absolute;
+  top: 54px;
+  right: 68px;
+  width: 290px;
+  background: #13151d;
+  border: 1px solid #272b3a;
+  border-radius: 12px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.7);
+  padding: 12px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
