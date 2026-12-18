@@ -34,6 +34,9 @@ import {
   Image as ImageIcon,
   Pin,
   Smartphone,
+  Menu,
+  Home,
+  Settings,
 } from "lucide-react";
 import "./App.css";
 
@@ -187,6 +190,14 @@ export default function App() {
   const [groupReplyTo, setGroupReplyTo] = useState<ChatMessage | null>(null);
   const [showKey, setShowKey] = useState(false);
   const [showPersonalKey, setShowPersonalKey] = useState(false);
+  const [railTooltip, setRailTooltip] = useState<{ label: string; top: number; left: number } | null>(null);
+
+  const showRailTip = (e: React.MouseEvent<HTMLElement>, label: string) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    setRailTooltip({ label, top: rect.top + rect.height / 2, left: rect.right + 10 });
+  };
+
+  const hideRailTip = () => setRailTooltip(null);
 
   // Social Feed & Comments
   const [feedItems, setFeedItems] = useState<FeedItem[]>([]);
@@ -844,63 +855,100 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      {/* 1. En Sol Discord-Tarzı Ray */}
+      {/* 1. Minimal Sabit İkon Sidebar (Açılmaz, hover ile isim gösterir) */}
       <aside className="dc-rail">
-        <div className="rail-brand" title="Kordon P2P">
-          <ShieldCheck size={24} />
+        <div
+          className="rail-brand"
+          onMouseEnter={(e) => showRailTip(e, "Kordon P2P")}
+          onMouseLeave={hideRailTip}
+        >
+          <Menu size={22} strokeWidth={1.75} />
         </div>
 
-        <button
-          className={`rail-group-btn ${mainView === "feed" ? "active" : ""}`}
-          onClick={() => setMainView("feed")}
-          title="Ana Akış (Video, Post/Bildiri, Takip)"
-        >
-          <Compass size={20} />
-        </button>
-
-        {isPrivileged && (
+        <nav className="rail-nav">
           <button
-            className={`rail-group-btn ${mainView === "dashboard" ? "active" : ""}`}
-            onClick={() => setMainView("dashboard")}
-            title="Yetkili & Admin Dashboard"
+            className={`rail-group-btn ${mainView === "feed" ? "active" : ""}`}
+            onClick={() => setMainView("feed")}
+            onMouseEnter={(e) => showRailTip(e, "Ana Akış")}
+            onMouseLeave={hideRailTip}
+            aria-label="Ana Akış"
           >
-            <LayoutDashboard size={20} />
+            <Home size={20} strokeWidth={1.75} />
           </button>
+
+          {isPrivileged && (
+            <button
+              className={`rail-group-btn ${mainView === "dashboard" ? "active" : ""}`}
+              onClick={() => setMainView("dashboard")}
+              onMouseEnter={(e) => showRailTip(e, "Dashboard")}
+              onMouseLeave={hideRailTip}
+              aria-label="Dashboard"
+            >
+              <LayoutDashboard size={20} strokeWidth={1.75} />
+            </button>
+          )}
+
+          {isAdmin && (
+            <button
+              className={`rail-group-btn ${mainView === "admin" ? "active" : ""}`}
+              onClick={() => setMainView("admin")}
+              onMouseEnter={(e) => showRailTip(e, "Admin Paneli")}
+              onMouseLeave={hideRailTip}
+              aria-label="Admin Paneli"
+            >
+              <UserCog size={20} strokeWidth={1.75} />
+            </button>
+          )}
+
+          <div className="rail-divider" />
+
+          {groups.map((g) => (
+            <button
+              key={g.id}
+              className={`rail-group-btn ${mainView === "group" && g.id === activeGroupId ? "active" : ""}`}
+              onClick={() => {
+                setActiveGroupId(g.id);
+                setMainView("group");
+              }}
+              onMouseEnter={(e) => showRailTip(e, `Grup: ${g.name}`)}
+              onMouseLeave={hideRailTip}
+              aria-label={g.name}
+            >
+              {g.name.slice(0, 2).toUpperCase()}
+            </button>
+          ))}
+
+          <button
+            className="rail-add-btn"
+            onClick={() => setModalOpen(true)}
+            onMouseEnter={(e) => showRailTip(e, "Grup Kur / Katıl")}
+            onMouseLeave={hideRailTip}
+            aria-label="Grup Kur veya Katıl"
+          >
+            <Plus size={19} strokeWidth={1.75} />
+          </button>
+        </nav>
+
+        <div className="rail-bottom">
+          <button
+            className="rail-group-btn"
+            onClick={openCustomizeModal}
+            onMouseEnter={(e) => showRailTip(e, "Profil Ayarları")}
+            onMouseLeave={hideRailTip}
+            aria-label="Profil Ayarları"
+          >
+            <Settings size={20} strokeWidth={1.75} />
+          </button>
+        </div>
+
+        {railTooltip && (
+          <div
+            className="rail-tooltip"
+            style={{ top: railTooltip.top, left: railTooltip.left }}
+          >
+            {railTooltip.label}
+          </div>
         )}
-
-        {isAdmin && (
-          <button
-            className={`rail-group-btn ${mainView === "admin" ? "active" : ""}`}
-            onClick={() => setMainView("admin")}
-            title="Admin Paneli (Yetkiler & Kayıtlar)"
-          >
-            <UserCog size={20} />
-          </button>
-        )}
-
-        <div className="rail-divider" />
-
-        {groups.map((g) => (
-          <button
-            key={g.id}
-            className={`rail-group-btn ${mainView === "group" && g.id === activeGroupId ? "active" : ""}`}
-            onClick={() => {
-              setActiveGroupId(g.id);
-              setMainView("group");
-            }}
-            title={`Grup: ${g.name}`}
-          >
-            {g.name.slice(0, 2).toUpperCase()}
-          </button>
-        ))}
-
-        <button
-          className="rail-add-btn"
-          onClick={() => setModalOpen(true)}
-          title="Grup Kur veya Anahtarla Katıl"
-        >
-          <Plus size={22} />
-        </button>
       </aside>
 
       {/* 2. İkincil Discord-Tarzı Panel */}
