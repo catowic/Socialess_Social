@@ -1,0 +1,546 @@
+import React, { useMemo, useRef, useState } from "react";
+import {
+  Bold,
+  Code,
+  ChevronDown,
+  Image as ImageIcon,
+  Italic,
+  Megaphone,
+  MessageSquare,
+  Pin,
+  Send,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
+  X,
+} from "lucide-react";
+
+export interface ThreadPostItem {
+  id: string;
+  kind: "video" | "post" | "bildiri" | "comment";
+  author_id: string;
+  author_name: string;
+  author_role: string;
+  title?: string | null;
+  content: string;
+  image_url?: string | null;
+  pinned?: boolean;
+  timestamp: string;
+  reply_to?: string | null;
+  liked_by: string[];
+  disliked_by: string[];
+}
+
+export interface CommentThreadFeedProps {
+  items: ThreadPostItem[];
+  allComments: ThreadPostItem[];
+  currentUserId?: string;
+  currentUserName: string;
+  currentUserAvatar?: string;
+  canComment: boolean;
+  isPrivileged: boolean;
+  postKind: "post" | "bildiri";
+  postTitle: string;
+  postContent: string;
+  postImageUrl: string;
+  onChangeKind: (kind: "post" | "bildiri") => void;
+  onChangeTitle: (val: string) => void;
+  onChangeContent: (val: string) => void;
+  onChangeImageUrl: (val: string) => void;
+  onPickImageFile: (file: File | undefined) => void;
+  onPublish: () => void;
+  onAddComment: (parentId: string, text: string) => Promise<void>;
+  onReact: (itemId: string, reaction: "like" | "dislike") => void;
+  onTogglePin: (itemId: string) => void;
+  onDelete: (itemId: string) => void;
+  onOpenProfile: (nodeId: string) => void;
+  renderAvatar: (nodeId: string, authorName: string, anchorKey: string) => React.ReactNode;
+  formatTime: (iso: string) => string;
+}
+
+type SortMode = "newest" | "oldest" | "top";
+type FilterMode = "all" | "bildiri" | "unanswered" | "pinned";
+
+const INLINE_PATTERN =
+  /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|@[A-Za-z0-9._-]+|https?:\/\/[^\s]+)/g;
+
+function renderRichText(text: string): React.ReactNode {
+  return text.split(INLINE_PATTERN).map((part, idx) => {
+    if (!part) return null;
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return <strong key={idx} className="ct-strong">{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return <em key={idx}>{part.slice(1, -1)}</em>;
+    }
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return <code key={idx} className="ct-code">{part.slice(1, -1)}</code>;
+    }
+    if (part.startsWith("@")) {
+      return <span key={idx} className="ct-mention">{part}</span>;
+    }
+    if (/^https?:\/\//.test(part)) {
+      return (
+        <a key={idx} href={part} target="_blank" rel="noreferrer" className="ct-link">
+          {part}
+        </a>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
+export function CommentThreadFeed(props: CommentThreadFeedProps) {
+  const [sort, setSort] = useState<SortMode>("newest");
+  const [filter, setFilter] = useState<FilterMode>("all");
+  const [replyingTo, setReplyingTo] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState("");
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const commentsByParent = useMemo(() => {
+    const map = new Map<string, ThreadPostItem[]>();
+    for (const c of props.allComments) {
+      if (!c.reply_to) continue;
+      const list = map.get(c.reply_to) ?? [];
+      list.push(c);
+      map.set(c.reply_to, list);
+    }
+    for (const [k, list] of map.entries()) {
+      list.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+      map.set(k, list);
+    }
+    return map;
+  }, [props.allComments]);
+
+  const participants = useMemo(() => {
+    const map = new Map<string, { id: string; name: string }>();
+    for (const it of [...props.items, ...props.allComments]) {
+      if (!map.has(it.author_id)) {
+        map.set(it.author_id, { id: it.author_id, name: it.author_name });
+      }
+    }
+    return [...map.values()];
+  }, [props.items, props.allComments]);
+
+  const filterCounts = useMemo(
+    () => ({
+      all: props.items.length,
+      bildiri: props.items.filter((i) => i.kind === "bildiri").length,
+      unanswered: props.items.filter((i) => (commentsByParent.get(i.id)?.length ?? 0) === 0).length,
+      pinned: props.items.filter((i) => i.pinned).length,
+    }),
+    [props.items, commentsByParent],
+  );
+
+  const visibleItems = useMemo(() => {
+    const filtered = props.items.filter((it) => {
+      if (filter === "bildiri") return it.kind === "bildiri";
+      if (filter === "unanswered") return (commentsByParent.get(it.id)?.length ?? 0) === 0;
+      if (filter === "pinned") return Boolean(it.pinned);
+      return true;
+    });
+
+    const t = (it: ThreadPostItem) => new Date(it.timestamp).getTime();
+    const score = (it: ThreadPostItem) =>
+      it.liked_by.length - it.disliked_by.length + (commentsByParent.get(it.id)?.length ?? 0);
+
+    return [...filtered].sort((a, b) => {
+      const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+      if (pinDiff !== 0) return pinDiff;
+      if (sort === "top") return score(b) - score(a) || t(b) - t(a);
+      if (sort === "oldest") return t(a) - t(b);
+      return t(b) - t(a);
+    });
+  }, [props.items, filter, sort, commentsByParent]);
+
+  const applyFormat = (marker: string) => {
+    const el = composerRef.current;
+    const val = props.postContent;
+    const start = el?.selectionStart ?? val.length;
+    const end = el?.selectionEnd ?? val.length;
+    const selected = val.slice(start, end) || "metin";
+    const next = `${val.slice(0, start)}${marker}${selected}${marker}${val.slice(end)}`;
+    props.onChangeContent(next);
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(start + marker.length, start + marker.length + selected.length);
+    });
+  };
+
+  const toggleCollapse = (id: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const submitReply = async (parentId: string) => {
+    const trimmed = replyDraft.trim();
+    if (!trimmed) return;
+    await props.onAddComment(parentId, trimmed);
+    setReplyDraft("");
+    setReplyingTo(null);
+  };
+
+  return (
+    <div className="ct-wrap">
+      <div className="ct-container">
+        {/* Üst Başlık: Katılımcı yığını + Sıralama anahtarı */}
+        <div className="ct-header">
+          <div className="ct-header-left">
+            {participants.length > 0 && (
+              <div className="ct-stack">
+                {participants.slice(0, 3).map((p) => (
+                  <span key={p.id} className="ct-stack-av" title={p.name}>
+                    {p.name.slice(0, 1).toUpperCase()}
+                  </span>
+                ))}
+                {participants.length > 3 && (
+                  <span className="ct-stack-more">+{participants.length - 3}</span>
+                )}
+              </div>
+            )}
+            <div>
+              <h3 className="ct-title">Postlar & Bildiriler</h3>
+              <p className="ct-subtitle">
+                {props.items.length} gönderi · {props.allComments.length} yorum · {participants.length} katılımcı
+              </p>
+            </div>
+          </div>
+
+          <div className="ct-sort-group" role="radiogroup" aria-label="Sıralama">
+            {(
+              [
+                ["newest", "En Yeni"],
+                ["oldest", "En Eski"],
+                ["top", "Popüler"],
+              ] as [SortMode, string][]
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`ct-sort-btn ${sort === id ? "active" : ""}`}
+                onClick={() => setSort(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Filtre Butonları */}
+        <div className="ct-filter-row">
+          {(
+            [
+              ["all", "Tümü", filterCounts.all],
+              ["bildiri", "Bildiri", filterCounts.bildiri],
+              ["unanswered", "Yanıtsız", filterCounts.unanswered],
+              ["pinned", "Sabitlenen", filterCounts.pinned],
+            ] as [FilterMode, string, number][]
+          ).map(([id, label, count]) => (
+            <button
+              key={id}
+              type="button"
+              className={`ct-filter-pill ${filter === id ? "active" : ""}`}
+              onClick={() => setFilter(id)}
+            >
+              {label} <span className="ct-filter-count">{count}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* Zengin Metin Composer */}
+        <div className="ct-composer-card">
+          <div className="ct-kind-row">
+            <button
+              type="button"
+              className={`ct-kind-btn ${props.postKind === "post" ? "active" : ""}`}
+              onClick={() => props.onChangeKind("post")}
+            >
+              <MessageSquare size={13} /> Post
+            </button>
+            <button
+              type="button"
+              className={`ct-kind-btn bildiri ${props.postKind === "bildiri" ? "active" : ""}`}
+              onClick={() => props.onChangeKind("bildiri")}
+            >
+              <Megaphone size={13} /> Bildiri
+            </button>
+            {props.postKind === "bildiri" && (
+              <input
+                className="input-dark"
+                placeholder="Bildiri başlığı..."
+                value={props.postTitle}
+                onChange={(e) => props.onChangeTitle(e.target.value)}
+              />
+            )}
+          </div>
+
+          <textarea
+            ref={composerRef}
+            className="ct-textarea"
+            rows={2}
+            placeholder={
+              props.postKind === "bildiri"
+                ? "Resmi bildiri metnini yaz... (**kalın**, *eğik*, `kod`, @etiket)"
+                : "Tartışmaya katıl veya bir şey paylaş... (**kalın**, *eğik*, `kod`, @etiket)"
+            }
+            value={props.postContent}
+            onChange={(e) => props.onChangeContent(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                e.preventDefault();
+                props.onPublish();
+              }
+            }}
+          />
+
+          <div className="ct-media-row">
+            <ImageIcon size={14} color="#71717a" />
+            <input
+              className="input-dark"
+              placeholder="Resim veya GIF URL..."
+              value={props.postImageUrl}
+              onChange={(e) => props.onChangeImageUrl(e.target.value)}
+            />
+            <input
+              type="file"
+              accept="image/*,.gif"
+              onChange={(e) => props.onPickImageFile(e.target.files?.[0])}
+              className="ct-file-input"
+            />
+          </div>
+
+          <div className="ct-toolbar">
+            <div className="ct-fmt-group">
+              <button type="button" className="ct-fmt-btn" title="Kalın" onClick={() => applyFormat("**")}>
+                <Bold size={14} />
+              </button>
+              <button type="button" className="ct-fmt-btn" title="İtalik" onClick={() => applyFormat("*")}>
+                <Italic size={14} />
+              </button>
+              <button type="button" className="ct-fmt-btn" title="Kod" onClick={() => applyFormat("`")}>
+                <Code size={14} />
+              </button>
+              <span className="ct-hint">Ctrl + Enter ile gönder</span>
+            </div>
+            <div className="ct-fmt-group">
+              {props.postContent.length > 0 && (
+                <span className="ct-char-count">{props.postContent.length}</span>
+              )}
+              <button
+                type="button"
+                className="ct-submit-btn"
+                disabled={!props.postContent.trim() && !props.postImageUrl.trim()}
+                onClick={props.onPublish}
+              >
+                <Send size={13} /> {props.postKind === "bildiri" ? "Bildiri Yayınla" : "Paylaş"}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Gönderi Listesi */}
+        {visibleItems.length === 0 ? (
+          <div className="ct-empty">
+            <MessageSquare size={22} />
+            <strong>Bu filtrede gönderi yok</strong>
+            <span>Yeni bir post veya bildiri paylaşarak akışı başlat.</span>
+          </div>
+        ) : (
+          <ul className="ct-list">
+            {visibleItems.map((item) => {
+              const replies = commentsByParent.get(item.id) ?? [];
+              const isCollapsed = collapsed.has(item.id);
+              const liked = props.currentUserId ? item.liked_by.includes(props.currentUserId) : false;
+              const disliked = props.currentUserId ? item.disliked_by.includes(props.currentUserId) : false;
+              const isReplying = replyingTo === item.id;
+
+              return (
+                <li
+                  key={item.id}
+                  className={`ct-node ${item.kind === "bildiri" ? "bildiri" : ""} ${item.pinned ? "pinned" : ""}`}
+                >
+                  <div className="ct-node-row">
+                    {props.renderAvatar(item.author_id, item.author_name, `ct-${item.id}`)}
+
+                    <div className="ct-node-body">
+                      <div className="ct-meta">
+                        <span
+                          className="ct-author"
+                          onClick={() => props.onOpenProfile(item.author_id)}
+                        >
+                          {item.author_name}
+                        </span>
+                        <span className={`role-tag ${item.author_role}`}>{item.author_role}</span>
+                        {item.kind === "bildiri" && <span className="bildiri-tag">BİLDİRİ</span>}
+                        {item.pinned && (
+                          <span className="pin-badge">
+                            <Pin size={10} /> Sabitlendi
+                          </span>
+                        )}
+                        <span className="ct-time">{props.formatTime(item.timestamp)}</span>
+                      </div>
+
+                      {item.title && <div className="ct-post-title">{item.title}</div>}
+                      <div className="ct-text">{renderRichText(item.content)}</div>
+                      {item.image_url && (
+                        <img src={item.image_url} alt="Post medyası" className="post-media-img" />
+                      )}
+
+                      <div className="ct-actions">
+                        <button
+                          type="button"
+                          className={`ct-action-pill ${liked ? "liked" : ""}`}
+                          onClick={() => props.onReact(item.id, "like")}
+                        >
+                          <ThumbsUp size={13} />
+                          <span>{item.liked_by.length > 0 ? item.liked_by.length : "Beğen"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`ct-action-pill ${disliked ? "disliked" : ""}`}
+                          onClick={() => props.onReact(item.id, "dislike")}
+                        >
+                          <ThumbsDown size={13} />
+                          <span>{item.disliked_by.length > 0 ? item.disliked_by.length : "Dislike"}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className="ct-action-link"
+                          onClick={() => {
+                            if (isReplying) {
+                              setReplyingTo(null);
+                              setReplyDraft("");
+                            } else {
+                              setReplyingTo(item.id);
+                              setReplyDraft("");
+                            }
+                          }}
+                        >
+                          <MessageSquare size={13} /> Yanıtla
+                        </button>
+
+                        {props.isPrivileged && (
+                          <button
+                            type="button"
+                            className="ct-action-link"
+                            onClick={() => props.onTogglePin(item.id)}
+                          >
+                            <Pin size={13} /> {item.pinned ? "Sabiti Kaldır" : "Sabitle"}
+                          </button>
+                        )}
+
+                        {props.isPrivileged && (
+                          <button
+                            type="button"
+                            className="ct-action-link danger"
+                            onClick={() => props.onDelete(item.id)}
+                          >
+                            <Trash2 size={13} /> Sil
+                          </button>
+                        )}
+
+                        {replies.length > 0 && (
+                          <button
+                            type="button"
+                            className="ct-action-link"
+                            onClick={() => toggleCollapse(item.id)}
+                          >
+                            <ChevronDown
+                              size={13}
+                              style={{
+                                transform: isCollapsed ? "rotate(-90deg)" : "rotate(0deg)",
+                                transition: "transform 0.16s ease",
+                              }}
+                            />
+                            {isCollapsed ? `${replies.length} yanıtı göster` : `${replies.length} yanıtı gizle`}
+                          </button>
+                        )}
+                      </div>
+
+                      {isReplying && (
+                        <div className="ct-reply-box">
+                          {props.canComment ? (
+                            <div className="ct-reply-inner">
+                              <textarea
+                                autoFocus
+                                rows={2}
+                                className="ct-textarea compact"
+                                placeholder={`${item.author_name} kişisine yanıt yaz...`}
+                                value={replyDraft}
+                                onChange={(e) => setReplyDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                                    e.preventDefault();
+                                    submitReply(item.id);
+                                  }
+                                  if (e.key === "Escape") {
+                                    setReplyingTo(null);
+                                    setReplyDraft("");
+                                  }
+                                }}
+                              />
+                              <div className="ct-reply-actions">
+                                <button
+                                  type="button"
+                                  className="ct-action-link"
+                                  onClick={() => {
+                                    setReplyingTo(null);
+                                    setReplyDraft("");
+                                  }}
+                                >
+                                  <X size={12} /> İptal
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ct-submit-btn"
+                                  disabled={!replyDraft.trim()}
+                                  onClick={() => submitReply(item.id)}
+                                >
+                                  <Send size={12} /> Yanıtla
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="ct-hint">
+                              Yorum yapma yetkisi sadece Authorized / onaylanmış kullanıcılara açıktır.
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {replies.length > 0 && !isCollapsed && (
+                    <div className="ct-replies-branch">
+                      {replies.map((r) => (
+                        <div key={r.id} className="ct-reply-node">
+                          <div className="ct-meta">
+                            <span
+                              className="ct-author"
+                              onClick={() => props.onOpenProfile(r.author_id)}
+                            >
+                              @{r.author_name}
+                            </span>
+                            <span className={`role-tag ${r.author_role}`}>{r.author_role}</span>
+                            <span className="ct-time">{props.formatTime(r.timestamp)}</span>
+                          </div>
+                          <div className="ct-text">{renderRichText(r.content)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}

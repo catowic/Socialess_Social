@@ -38,6 +38,7 @@ import {
   Settings,
   User,
 } from "lucide-react";
+import { CommentThreadFeed } from "./components/ui/comment-thread";
 import "./App.css";
 
 interface PeerInfo {
@@ -1365,130 +1366,51 @@ export default function App() {
               </>
             )}
 
-            {/* KISIM 2: POSTLAR & BİLDİRİLER */}
+            {/* KISIM 2: POSTLAR & BİLDİRİLER (21st.dev comment-thread uyarlaması) */}
             {feedTab === "posts" && (
-              <>
-                <section className="x-composer">
-                  <div className="btn-row" style={{ marginBottom: 8 }}>
-                    <button
-                      className={postKind === "post" ? "btn-primary" : "btn-secondary"}
-                      onClick={() => setPostKind("post")}
-                    >
-                      <MessageSquare size={13} /> Post
-                    </button>
-                    <button
-                      className={postKind === "bildiri" ? "btn-primary" : "btn-secondary"}
-                      onClick={() => setPostKind("bildiri")}
-                    >
-                      <Megaphone size={13} /> Bildiri
-                    </button>
-                    {postKind === "bildiri" && (
-                      <input
-                        className="input-dark"
-                        placeholder="Bildiri başlığı..."
-                        value={postTitle}
-                        onChange={(e) => setPostTitle(e.target.value)}
-                      />
-                    )}
-                  </div>
-                  <textarea
-                    className="composer-textarea"
-                    placeholder={postKind === "bildiri" ? "Resmi bildiri metnini yaz..." : "Neler oluyor? Akışta paylaş..."}
-                    value={postContent}
-                    onChange={(e) => setPostContent(e.target.value)}
-                  />
-                  <div className="btn-row" style={{ marginTop: 6, alignItems: "center" }}>
-                    <ImageIcon size={14} color="#94a3b8" />
-                    <input
-                      className="input-dark"
-                      placeholder="Resim veya GIF URL yapıştır (veya sağdan dosya seç)..."
-                      value={postImageUrl}
-                      onChange={(e) => setPostImageUrl(e.target.value)}
-                    />
-                    <input
-                      type="file"
-                      accept="image/*,.gif"
-                      onChange={(e) => handleImageFile(e.target.files?.[0], setPostImageUrl)}
-                      style={{ fontSize: 11, color: "#94a3b8", width: 170 }}
-                    />
-                  </div>
-                  <div className="composer-actions">
-                    <span className="x-time">Beğeni, Dislike ve Alt Yorumlar yalnızca Authorized / onaylı kullanıcılara açıktır</span>
-                    <button className="btn-primary" onClick={handlePublishPost}>
-                      <Send size={14} /> {postKind === "bildiri" ? "Bildiri Yayınla" : "Paylaş"}
-                    </button>
-                  </div>
-                </section>
-
-                <section className="x-feed">
-                  {postsAndBildiriler.length === 0 ? (
-                    <div className="empty-state">
-                      <MessageSquare size={36} />
-                      <div>Akışta henüz post veya bildiri yok.</div>
-                    </div>
-                  ) : (
-                    postsAndBildiriler.map((item) => {
-                      const liked = status ? item.liked_by.includes(status.node_id) : false;
-                      const disliked = status ? item.disliked_by.includes(status.node_id) : false;
-                      return (
-                        <article key={item.id} className={`x-post ${item.kind === "bildiri" ? "bildiri" : ""}`}>
-                          {renderAvatarWithHover(item.author_id, item.author_name, `post-${item.id}`)}
-                          <div className="x-post-body">
-                            <div className="x-post-meta">
-                              <span
-                                className="x-author"
-                                style={{ cursor: "pointer" }}
-                                onClick={() => openUserProfile(item.author_id)}
-                              >
-                                {item.author_name}
-                              </span>
-                              <span className={`role-tag ${item.author_role}`}>{item.author_role}</span>
-                              {item.kind === "bildiri" && <span className="bildiri-tag">BİLDİRİ</span>}
-                              {item.pinned && (
-                                <span className="pin-badge">
-                                  <Pin size={10} /> Sabitlendi
-                                </span>
-                              )}
-                              <span className="x-time">• {formatTime(item.timestamp)}</span>
-                            </div>
-                            {item.title && <div style={{ fontWeight: 700, marginBottom: 4 }}>{item.title}</div>}
-                            <div className="x-text">{item.content}</div>
-                            {item.image_url && (
-                              <img src={item.image_url} alt="Post medyası" className="post-media-img" />
-                            )}
-                            <div className="x-post-actions">
-                              <button
-                                className={`reaction-btn ${liked ? "liked" : ""}`}
-                                onClick={() => handleReact(item.id, "like")}
-                              >
-                                <ThumbsUp size={13} /> {item.liked_by.length}
-                              </button>
-                              <button
-                                className={`reaction-btn ${disliked ? "disliked" : ""}`}
-                                onClick={() => handleReact(item.id, "dislike")}
-                              >
-                                <ThumbsDown size={13} /> {item.disliked_by.length}
-                              </button>
-                              {isPrivileged && (
-                                <button className="x-action-btn" onClick={() => handleTogglePin(item.id)}>
-                                  <Pin size={13} /> {item.pinned ? "Sabiti Kaldır" : "Sabitle"}
-                                </button>
-                              )}
-                              {isPrivileged && (
-                                <button className="x-action-btn" onClick={() => handleDeleteFeed(item.id)}>
-                                  <Trash2 size={13} /> Kaldır
-                                </button>
-                              )}
-                            </div>
-
-                            {renderComments(item.id)}
-                          </div>
-                        </article>
-                      );
-                    })
-                  )}
-                </section>
-              </>
+              <CommentThreadFeed
+                items={postsAndBildiriler}
+                allComments={feedItems.filter((i) => i.kind === "comment")}
+                currentUserId={status?.node_id}
+                currentUserName={status?.nickname ?? "Kullanıcı"}
+                currentUserAvatar={me?.avatar_url}
+                canComment={canComment}
+                isPrivileged={isPrivileged}
+                postKind={postKind}
+                postTitle={postTitle}
+                postContent={postContent}
+                postImageUrl={postImageUrl}
+                onChangeKind={setPostKind}
+                onChangeTitle={setPostTitle}
+                onChangeContent={setPostContent}
+                onChangeImageUrl={setPostImageUrl}
+                onPickImageFile={(file) => handleImageFile(file, setPostImageUrl)}
+                onPublish={handlePublishPost}
+                onAddComment={async (parentId, text) => {
+                  try {
+                    await invoke<FeedItem>("publish_feed_item", {
+                      kind: "comment",
+                      title: null,
+                      content: text,
+                      videoUrl: null,
+                      imageUrl: null,
+                      localVideoPath: null,
+                      highlightStart: null,
+                      highlightEnd: null,
+                      replyTo: parentId,
+                    });
+                    await loadAllSocial();
+                  } catch (e) {
+                    notify(String(e));
+                  }
+                }}
+                onReact={handleReact}
+                onTogglePin={handleTogglePin}
+                onDelete={handleDeleteFeed}
+                onOpenProfile={openUserProfile}
+                renderAvatar={renderAvatarWithHover}
+                formatTime={formatTime}
+              />
             )}
 
             {/* KISIM 3: TAKİPLEŞME */}
