@@ -70,14 +70,15 @@ fn is_dev_executable(path: &PathBuf) -> bool {
     s.contains("\\target\\debug\\") || s.contains("/target/debug/")
 }
 
-fn parse_semver(v: &str) -> (u64, u64, u64) {
+fn parse_semver(v: &str) -> (u64, u64, u64, bool) {
     let clean = v.trim().trim_start_matches('v').trim_start_matches('V');
+    let is_stable = !clean.contains('-');
     let core = clean.split('-').next().unwrap_or(clean);
     let mut parts = core.split('.');
     let major = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
     let minor = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
     let patch = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
-    (major, minor, patch)
+    (major, minor, patch, is_stable)
 }
 
 pub fn is_update_available(
@@ -386,11 +387,11 @@ mod tests {
 
     #[test]
     fn semver_and_commit_comparison() {
+        assert!(is_update_available("0.0.1-beta", "aaa1111", "0.0.1", "aaa1111"));
+        assert!(is_update_available("0.0.1-beta", "aaa1111", "0.0.1-beta", "bbb2222"));
         assert!(is_update_available("0.1.0", "aaa1111", "0.2.0", "aaa1111"));
-        assert!(is_update_available("0.2.0", "aaa1111", "0.2.1", "bbb2222"));
-        assert!(is_update_available("0.2.0", "aaa1111", "0.2.0", "bbb2222"));
-        assert!(!is_update_available("0.2.0", "aaa1111", "0.2.0", "aaa1111"));
-        assert!(!is_update_available("0.2.0", "dev", "0.2.0", "bbb2222"));
+        assert!(!is_update_available("0.0.1-beta", "aaa1111", "0.0.1-beta", "aaa1111"));
+        assert!(!is_update_available("0.0.1-beta", "dev", "0.0.1-beta", "bbb2222"));
         assert!(!is_update_available("0.3.0", "aaa1111", "0.2.9", "bbb2222"));
     }
 

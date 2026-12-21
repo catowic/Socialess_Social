@@ -205,9 +205,11 @@ cd src-tauri
 cargo run --bin kordon-server
 ```
 
-### GitHub Actions'tan `.exe` İndirme
-Her `main` push işleminde `.github/workflows/build.yml` otomatik çalışır.
-**Actions → en son yeşil `Kordon P2P Build` → Artifacts → `kordon-p2p-windows`** paketinden hem `kordon-p2p.exe` hem `kordon-server.exe` indirilebilir.
+### GitHub Releases & Kurulum Sihirbazı (`v0.0.1-beta`)
+Her `main` push işleminde `.github/workflows/build.yml` otomatik olarak çalışır ve **Releases → `Kordon P2P v0.0.1-beta`** altına şunları yayınlar:
+- **`Kordon P2P_0.0.1-beta_x64-setup.exe`** — Türkçe/İngilizce Windows kurulum sihirbazı (yönetici izni gerektirmez, Masaüstü + Başlat Menüsü kısayolu ve Windows Kaldırıcı ekler; veriler `%LOCALAPPDATA%\KordonP2P\depo` altında saklanır).
+- **`kordon-p2p.exe`** — Taşınabilir (portable) sürüm ve uygulama içi oto-güncelleme hedefi.
+- **`kordon-server.exe`** — Headless şifreli sync sunucusu.
 
 ---
 

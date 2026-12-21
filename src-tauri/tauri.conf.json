@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Kordon P2P",
-  "version": "0.2.0",
+  "version": "0.0.1-beta",
   "identifier": "com.kordon.p2p",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Kordon P2P — Şifreli Grup & Akış",
+        "title": "Kordon P2P v0.0.1beta — Şifreli Twit Grupları",
         "width": 1160,
         "height": 760,
         "minWidth": 900,
@@ -26,6 +26,21 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all"
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "publisher": "Kordon P2P",
+    "shortDescription": "Anahtar korumalı, şifreli P2P gizli twit grupları ve DM uygulaması",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Turkish", "English"],
+        "displayLanguageSelector": true
+      }
+    }
   }
 }

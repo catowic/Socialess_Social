@@ -1,6 +1,6 @@
 [package]
 name = "kordon-p2p"
-version = "0.2.0"
+version = "0.0.1-beta"
 description = "Anahtar korumali, yerel depolu, Iroh tabanli P2P DC+X sohbet uygulamasi"
 authors = ["Kordon"]
 edition = "2021"

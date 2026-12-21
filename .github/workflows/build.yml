@@ -36,10 +36,10 @@ jobs:
         working-directory: src-tauri
         run: cargo build --release --bin kordon-server
 
-      - name: Build Kordon P2P Desktop (.exe)
+      - name: Build Kordon P2P Desktop + Windows Setup Installer (NSIS)
         env:
           GITHUB_SHA: ${{ github.sha }}
-        run: npm run tauri build -- --no-bundle
+        run: npm run tauri build -- --bundles nsis
 
       - name: Generate latest.json manifest
         shell: pwsh
@@ -48,7 +48,7 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 $exePath).Hash.ToLower()
           $size = (Get-Item $exePath).Length
           $cargoToml = Get-Content "src-tauri/Cargo.toml" -Raw
-          $version = if ($cargoToml -match 'version\s*=\s*"([^"]+)"') { $Matches[1] } else { "0.2.0" }
+          $version = if ($cargoToml -match 'version\s*=\s*"([^"]+)"') { $Matches[1] } else { "0.0.1-beta" }
           $shortSha = "${{ github.sha }}".Substring(0, 7)
           $notes = (git log -1 --pretty=%s)
           $publishedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
@@ -67,38 +67,42 @@ jobs:
           $manifest | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 "latest.json"
           Get-Content "latest.json"
 
-      - name: Publish GitHub Release (latest) for Auto-Updater
+      - name: Publish GitHub Release (latest) with Setup Installer and Auto-Updater
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $cargoToml = Get-Content "src-tauri/Cargo.toml" -Raw
+          $version = if ($cargoToml -match 'version\s*=\s*"([^"]+)"') { $Matches[1] } else { "0.0.1-beta" }
           $shortSha = "${{ github.sha }}".Substring(0, 7)
           $notes = (git log -1 --pretty=%s)
-          $body = "Kordon P2P otomatik derleme ($shortSha)`n`nDeğişiklik: $notes`n`nUygulama içinden **Güncellemeleri Kontrol Et** ile tek tıkla güncellenebilir."
+          $setupExe = Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          $releaseTitle = "Kordon P2P v$version"
+          $body = "Kordon P2P **v$version** ($shortSha)`n`nDeğişiklik: $notes`n`n### Kurulum`n- **Windows Kurulum Sihirbazı:** ``$($setupExe.Name)`` dosyasını indirip kur (Masaüstü + Başlat Menüsü kısayolu ekler).`n- **Oto-Güncelleme:** Kurulumdan sonra uygulama içinden **Güncellemeleri Kontrol Et** ile yeni sürümleri tek tıkla indirebilirsin."
+
+          $assets = @(
+            "src-tauri/target/release/kordon-p2p.exe",
+            "src-tauri/target/release/kordon-server.exe",
+            "latest.json"
+          )
+          if ($setupExe) {
+            $assets += $setupExe.FullName
+          }
 
           gh release view latest 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release edit latest --title "Kordon P2P (Latest)" --notes "$body" --target "${{ github.sha }}"
-            gh release upload latest `
-              src-tauri/target/release/kordon-p2p.exe `
-              src-tauri/target/release/kordon-server.exe `
-              latest.json `
-              --clobber
+            gh release edit latest --title "$releaseTitle" --notes "$body" --target "${{ github.sha }}"
+            gh release upload latest @assets --clobber
           } else {
-            gh release create latest `
-              src-tauri/target/release/kordon-p2p.exe `
-              src-tauri/target/release/kordon-server.exe `
-              latest.json `
-              --title "Kordon P2P (Latest)" `
-              --notes "$body" `
-              --target "${{ github.sha }}"
+            gh release create latest @assets --title "$releaseTitle" --notes "$body" --target "${{ github.sha }}"
           }
 
-      - name: Upload Windows Binaries
+      - name: Upload Windows Binaries and Installer
         uses: actions/upload-artifact@v4
         with:
           name: kordon-p2p-windows
           path: |
             src-tauri/target/release/kordon-p2p.exe
             src-tauri/target/release/kordon-server.exe
+            src-tauri/target/release/bundle/nsis/*-setup.exe
             latest.json

@@ -155,12 +155,40 @@ pub struct Depo {
 impl Depo {
     pub fn init() -> Result<Self> {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let base = if cwd.file_name().and_then(|n| n.to_str()) == Some("src-tauri") {
-            cwd.parent().map(|p| p.to_path_buf()).unwrap_or(cwd)
+        let exe_path = std::env::current_exe().ok();
+        let is_dev = cwd.file_name().and_then(|n| n.to_str()) == Some("src-tauri")
+            || exe_path
+                .as_ref()
+                .map(|p| {
+                    let s = p.to_string_lossy().to_lowercase();
+                    s.contains("\\target\\debug\\") || s.contains("/target/debug/")
+                })
+                .unwrap_or(false);
+
+        let root = if is_dev {
+            let base = if cwd.file_name().and_then(|n| n.to_str()) == Some("src-tauri") {
+                cwd.parent().map(|p| p.to_path_buf()).unwrap_or(cwd)
+            } else {
+                cwd
+            };
+            base.join("depo")
+        } else if let Some(portable_depo) = exe_path
+            .as_ref()
+            .and_then(|p| p.parent())
+            .map(|dir| dir.join("depo"))
+            .filter(|d| d.exists())
+        {
+            // Taşınabilir (portable) mod: .exe yanında depo/ zaten varsa onu kullan
+            portable_depo
+        } else if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+            // Windows NSIS kurulum modu: %LOCALAPPDATA%\KordonP2P\depo
+            PathBuf::from(local_app_data).join("KordonP2P").join("depo")
+        } else if let Ok(home) = std::env::var("HOME") {
+            // macOS / Linux modu
+            PathBuf::from(home).join(".kordon-p2p").join("depo")
         } else {
-            cwd
+            cwd.join("depo")
         };
-        let root = base.join("depo");
         fs::create_dir_all(root.join("chats"))?;
         fs::create_dir_all(root.join("dms"))?;
 
