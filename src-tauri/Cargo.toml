@@ -1,6 +1,6 @@
 [package]
 name = "kordon-p2p"
-version = "0.1.0"
+version = "0.2.0"
 description = "Anahtar korumali, yerel depolu, Iroh tabanli P2P DC+X sohbet uygulamasi"
 authors = ["Kordon"]
 edition = "2021"
@@ -28,3 +28,5 @@ base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 anyhow = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }

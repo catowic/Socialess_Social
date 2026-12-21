@@ -1,6 +1,7 @@
 mod crypto;
 mod network;
 mod storage;
+mod updater;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64URL, Engine as _};
 use chrono::Utc;
@@ -614,6 +615,31 @@ async fn get_dashboard_stats(state: State<'_, AppState>) -> Result<DashboardStat
     d.dashboard_stats().map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+async fn check_for_update() -> Result<updater::UpdateCheckResult, String> {
+    updater::check_for_update().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn install_update(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    download_url: String,
+    expected_sha256: String,
+) -> Result<(), String> {
+    let (current_exe, staging_path) =
+        updater::download_and_prepare_update(&app, &download_url, &expected_sha256)
+            .await
+            .map_err(|e| e.to_string())?;
+
+    updater::spawn_windows_self_replace(&current_exe, &staging_path)
+        .map_err(|e| e.to_string())?;
+
+    state.node.shutdown().await;
+    app.exit(0);
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let depo = Arc::new(Mutex::new(
@@ -659,6 +685,8 @@ pub fn run() {
             set_user_role,
             get_audit_logs,
             get_dashboard_stats,
+            check_for_update,
+            install_update,
         ])
         .build(tauri::generate_context!())
         .expect("Tauri uygulaması oluşturulamadı");

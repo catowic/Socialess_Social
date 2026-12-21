@@ -70,6 +70,9 @@
   - **Denetim Kaydı (`depo/audit.jsonl`):** Kim ne zaman ne yaptı, kim hangi yetkiyi verdi.
 - **2 Cihazlı Hesap Anahtarlama:**
   - `krd-dev1:...` koduyla aynı hesap en fazla **2 cihazda** eşzamanlı kullanılabilir.
+- **Oto-Güncelleme (GitHub Releases + SHA-256):**
+  - Uygulama açılışta arka planda GitHub Releases (`latest.json`) sürümünü kontrol eder; yeni sürüm varsa üst barda **Güncelleme Var** rozeti gösterir.
+  - Kullanıcı **istediği zaman** tıklayıp canlı ilerleme çubuğuyla indirebilir; SHA-256 bütünlük doğrulaması yapıldıktan sonra mevcut `kordon-p2p.exe` `./depo/` verilerine dokunmadan güncellenir ve uygulama otomatik yeniden başlar.
 
 ---
 
@@ -151,6 +154,7 @@ p2p-chat-rs/
         ├── crypto.rs                  # HMAC-SHA256 & ChaCha20-Poly1305
         ├── storage.rs                 # depo/ yönetimi ve grup izoleli feed depolama
         ├── network.rs                 # Iroh 1.7 Endpoint ve grup bazlı P2P senkronizasyon
+        ├── updater.rs                 # GitHub Releases oto-güncelleme + SHA-256 doğrulama
         └── bin/kordon-server.rs       # Headless şifreli sync düğümü (kordon-sync/1.0)
 ```
 
@@ -167,6 +171,7 @@ p2p-chat-rs/
 | **DM** | `get_dms`, `send_dm` |
 | **Takip & Bildirim** | `list_users`, `toggle_follow`, `get_notifications`, `mark_notifications_read` |
 | **Yönetim & Test** | `set_user_role`, `get_audit_logs`, `get_dashboard_stats`, `trigger_test_bot_post` |
+| **Oto-Güncelleme** | `check_for_update`, `install_update` |
 
 </details>
 

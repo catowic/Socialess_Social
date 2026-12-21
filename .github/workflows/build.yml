@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -34,7 +37,62 @@ jobs:
         run: cargo build --release --bin kordon-server
 
       - name: Build Kordon P2P Desktop (.exe)
+        env:
+          GITHUB_SHA: ${{ github.sha }}
         run: npm run tauri build -- --no-bundle
+
+      - name: Generate latest.json manifest
+        shell: pwsh
+        run: |
+          $exePath = "src-tauri/target/release/kordon-p2p.exe"
+          $hash = (Get-FileHash -Algorithm SHA256 $exePath).Hash.ToLower()
+          $size = (Get-Item $exePath).Length
+          $cargoToml = Get-Content "src-tauri/Cargo.toml" -Raw
+          $version = if ($cargoToml -match 'version\s*=\s*"([^"]+)"') { $Matches[1] } else { "0.2.0" }
+          $shortSha = "${{ github.sha }}".Substring(0, 7)
+          $notes = (git log -1 --pretty=%s)
+          $publishedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+
+          $manifest = [ordered]@{
+            version      = $version
+            commit       = $shortSha
+            published_at = $publishedAt
+            notes        = $notes
+            asset_name   = "kordon-p2p.exe"
+            download_url = "https://github.com/${{ github.repository }}/releases/download/latest/kordon-p2p.exe"
+            sha256       = $hash
+            size_bytes   = $size
+          }
+
+          $manifest | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 "latest.json"
+          Get-Content "latest.json"
+
+      - name: Publish GitHub Release (latest) for Auto-Updater
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $shortSha = "${{ github.sha }}".Substring(0, 7)
+          $notes = (git log -1 --pretty=%s)
+          $body = "Kordon P2P otomatik derleme ($shortSha)`n`nDeğişiklik: $notes`n`nUygulama içinden **Güncellemeleri Kontrol Et** ile tek tıkla güncellenebilir."
+
+          gh release view latest 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit latest --title "Kordon P2P (Latest)" --notes "$body" --target "${{ github.sha }}"
+            gh release upload latest `
+              src-tauri/target/release/kordon-p2p.exe `
+              src-tauri/target/release/kordon-server.exe `
+              latest.json `
+              --clobber
+          } else {
+            gh release create latest `
+              src-tauri/target/release/kordon-p2p.exe `
+              src-tauri/target/release/kordon-server.exe `
+              latest.json `
+              --title "Kordon P2P (Latest)" `
+              --notes "$body" `
+              --target "${{ github.sha }}"
+          }
 
       - name: Upload Windows Binaries
         uses: actions/upload-artifact@v4
@@ -43,3 +101,4 @@ jobs:
           path: |
             src-tauri/target/release/kordon-p2p.exe
             src-tauri/target/release/kordon-server.exe
+            latest.json

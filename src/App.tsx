@@ -28,6 +28,8 @@ import {
   Home,
   Settings,
   User,
+  Download,
+  CheckCircle2,
 } from "lucide-react";
 import { CommentThreadFeed, type ThreadPostItem } from "./components/ui/comment-thread";
 import "./App.css";
@@ -110,6 +112,29 @@ interface AppStatus {
   depo_path: string;
 }
 
+interface UpdateCheckResult {
+  current_version: string;
+  current_commit: string;
+  latest_version: string;
+  latest_commit: string;
+  has_update: boolean;
+  release_notes: string;
+  download_url: string;
+  asset_name: string;
+  published_at: string;
+  sha256: string;
+  size_bytes: number;
+  is_dev_build: boolean;
+  status_message: string;
+}
+
+interface UpdateProgressEvent {
+  stage: "downloading" | "verifying" | "installing" | string;
+  downloaded: number;
+  total: number;
+  percent: number;
+}
+
 const ALL_PERMISSIONS = [
   { id: "post", label: "Twit" },
   { id: "bildiri", label: "Bildiri" },
@@ -188,6 +213,14 @@ export default function App() {
   const [ticketInput, setTicketInput] = useState("");
   const [toast, setToast] = useState<string | null>(null);
 
+  // Auto-Updater State
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateInstalling, setUpdateInstalling] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgressEvent | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+
   const activeGroup = groups.find((g) => g.id === activeGroupId) ?? null;
   const isAdmin = status?.role === "admin";
   const isPrivileged = status?.role === "admin" || status?.role === "authorized";
@@ -256,6 +289,13 @@ export default function App() {
       } catch (e) {
         notify(`Başlatma hatası: ${String(e)}`);
       }
+      // Arka planda sessizce güncelleme kontrolü yap (kullanıcı istediğinde indirir)
+      try {
+        const upd = await invoke<UpdateCheckResult>("check_for_update");
+        setUpdateInfo(upd);
+      } catch {
+        // Çevrimdışıysa sessiz geç
+      }
     })();
 
     const u1 = listen<boolean>("network-online", () => {
@@ -275,6 +315,9 @@ export default function App() {
         setDmMessages((prev) => (prev.some((m) => m.id === dm.id) ? prev : [...prev, dm]));
       }
     });
+    const u8 = listen<UpdateProgressEvent>("update-progress", (ev) => {
+      setUpdateProgress(ev.payload);
+    });
 
     return () => {
       u1.then((f) => f());
@@ -283,6 +326,7 @@ export default function App() {
       u5.then((f) => f());
       u6.then((f) => f());
       u7.then((f) => f());
+      u8.then((f) => f());
     };
   }, []);
 
@@ -478,6 +522,37 @@ export default function App() {
       notify("Authorized @TestBot gruba yeni bir twit attı!");
     } catch (e) {
       notify(String(e));
+    }
+  };
+
+  const handleCheckUpdate = async (openModal = true) => {
+    if (openModal) setUpdateModalOpen(true);
+    setUpdateChecking(true);
+    setUpdateError(null);
+    try {
+      const res = await invoke<UpdateCheckResult>("check_for_update");
+      setUpdateInfo(res);
+    } catch (e) {
+      setUpdateError(String(e));
+    } finally {
+      setUpdateChecking(false);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    if (!updateInfo?.download_url) return;
+    setUpdateInstalling(true);
+    setUpdateError(null);
+    setUpdateProgress({ stage: "downloading", downloaded: 0, total: updateInfo.size_bytes || 0, percent: 0 });
+    try {
+      await invoke("install_update", {
+        downloadUrl: updateInfo.download_url,
+        expectedSha256: updateInfo.sha256 || "",
+      });
+    } catch (e) {
+      setUpdateError(String(e));
+      setUpdateInstalling(false);
+      setUpdateProgress(null);
     }
   };
 
@@ -864,6 +939,17 @@ export default function App() {
             >
               <Sparkles size={14} /> TestBot Twit Atsın
             </button>
+            <button
+              className="ds-dropdown-item"
+              onClick={() => {
+                setProfileMenuOpen(false);
+                handleCheckUpdate(true);
+              }}
+            >
+              <Download size={14} />
+              <span>Güncellemeleri Kontrol Et</span>
+              {updateInfo?.has_update && <span className="update-dot" />}
+            </button>
 
             <div className="ds-dropdown-sep" />
 
@@ -931,6 +1017,16 @@ export default function App() {
           </div>
 
           <div className="header-right">
+            {updateInfo?.has_update && (
+              <button
+                className="update-pill-btn"
+                onClick={() => setUpdateModalOpen(true)}
+                title="Yeni sürüm hazır — tıklayıp indirebilirsin"
+              >
+                <Download size={13} />
+                <span>Güncelleme Var (v{updateInfo.latest_version})</span>
+              </button>
+            )}
             {mainView === "group" && activeGroup && (
               <button className="btn-secondary" onClick={() => setGroupKeyOpen((v) => !v)}>
                 <KeyRound size={13} /> Grup Anahtarı & Davet
@@ -1624,6 +1720,117 @@ export default function App() {
                 </button>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {updateModalOpen && (
+        <div className="modal-backdrop" onClick={() => !updateInstalling && setUpdateModalOpen(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="sidebar-title-row">
+              <strong style={{ fontSize: 16 }}>Kordon P2P — Güncelleme Merkezi</strong>
+              {!updateInstalling && (
+                <button className="x-action-btn" onClick={() => setUpdateModalOpen(false)}>
+                  <X size={16} />
+                </button>
+              )}
+            </div>
+
+            {updateChecking ? (
+              <div style={{ fontSize: 13, color: "#a1a1aa", padding: "12px 0" }}>
+                GitHub Releases kontrol ediliyor...
+              </div>
+            ) : updateError ? (
+              <div className="update-error-box">{updateError}</div>
+            ) : updateInfo ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                <div className="update-meta-grid">
+                  <div>
+                    <div className="x-time">Mevcut Sürüm</div>
+                    <strong style={{ fontSize: 13 }}>
+                      v{updateInfo.current_version} ({updateInfo.current_commit})
+                    </strong>
+                  </div>
+                  <div>
+                    <div className="x-time">Son Sürüm</div>
+                    <strong style={{ fontSize: 13 }}>
+                      v{updateInfo.latest_version}
+                      {updateInfo.latest_commit ? ` (${updateInfo.latest_commit})` : ""}
+                    </strong>
+                  </div>
+                </div>
+
+                <div style={{ fontSize: 13, color: "#d4d4d8", display: "flex", alignItems: "center", gap: 6 }}>
+                  {updateInfo.has_update ? (
+                    <Download size={14} />
+                  ) : (
+                    <CheckCircle2 size={14} />
+                  )}
+                  <span>{updateInfo.status_message}</span>
+                </div>
+
+                {updateInfo.release_notes && (
+                  <div className="update-notes-box">
+                    <div className="x-time" style={{ marginBottom: 4 }}>Sürüm Notları</div>
+                    <div>{updateInfo.release_notes}</div>
+                  </div>
+                )}
+
+                {updateInfo.sha256 && (
+                  <div className="x-time" style={{ fontFamily: "monospace", fontSize: 11, wordBreak: "break-all" }}>
+                    SHA-256: {updateInfo.sha256.slice(0, 24)}...
+                    {updateInfo.size_bytes > 0 && ` • ${(updateInfo.size_bytes / (1024 * 1024)).toFixed(1)} MB`}
+                  </div>
+                )}
+
+                {updateInfo.is_dev_build && (
+                  <div className="x-time" style={{ color: "#a1a1aa" }}>
+                    Not: Şu an geliştirme (`tauri dev`) modundasın. Otomatik `.exe` değişimi derlenmiş `kordon-p2p.exe` üzerinde çalışır.
+                  </div>
+                )}
+
+                {updateProgress && (
+                  <div className="update-progress-wrap">
+                    <div className="update-progress-head">
+                      <span>
+                        {updateProgress.stage === "downloading" && "İndiriliyor..."}
+                        {updateProgress.stage === "verifying" && "SHA-256 doğrulanıyor..."}
+                        {updateProgress.stage === "installing" && "Güncelleme uygulanıyor, yeniden başlatılacak..."}
+                      </span>
+                      <span>
+                        %{updateProgress.percent}
+                        {updateProgress.total > 0 &&
+                          ` (${(updateProgress.downloaded / (1024 * 1024)).toFixed(1)} / ${(updateProgress.total / (1024 * 1024)).toFixed(1)} MB)`}
+                      </span>
+                    </div>
+                    <div className="update-progress-bar">
+                      <div className="update-progress-fill" style={{ width: `${updateProgress.percent}%` }} />
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : null}
+
+            <div className="btn-row" style={{ marginTop: 6 }}>
+              <button
+                className="btn-secondary"
+                disabled={updateChecking || updateInstalling}
+                onClick={() => handleCheckUpdate(false)}
+              >
+                <RefreshCw size={13} /> Tekrar Kontrol Et
+              </button>
+              {updateInfo?.has_update && updateInfo.download_url && (
+                <button
+                  className="btn-primary"
+                  style={{ flex: 1 }}
+                  disabled={updateInstalling || updateChecking}
+                  onClick={handleInstallUpdate}
+                >
+                  <Download size={14} />{" "}
+                  {updateInstalling ? "Güncelleniyor..." : "Şimdi İndir ve Güncelle"}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
