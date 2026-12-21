@@ -59,41 +59,54 @@ async fn rotate_personal_key(state: State<'_, AppState>) -> Result<String, Strin
 }
 
 #[tauri::command]
-async fn trigger_test_bot_post(state: State<'_, AppState>) -> Result<FeedItem, String> {
+async fn trigger_test_bot_post(
+    state: State<'_, AppState>,
+    group_id: Option<String>,
+) -> Result<FeedItem, String> {
     let my_id = state.node.node_id_string().await.unwrap_or_else(|| "local".into());
     let mut d = state.depo.lock().await;
     let bot = d.ensure_test_bot().map_err(|e| e.to_string())?;
+
+    let target_group = if let Some(gid) = group_id.filter(|g| !g.trim().is_empty()) {
+        d.get_group(&gid).map_err(|e| e.to_string())?
+    } else {
+        let groups = d.load_groups().map_err(|e| e.to_string())?;
+        if let Some(first) = groups.into_iter().next() {
+            Some(first)
+        } else {
+            Some(d.create_group("Arkadaş Grubu").map_err(|e| e.to_string())?)
+        }
+    };
+    let grp = target_group.ok_or_else(|| "Önce bir arkadaş grubu oluşturun".to_string())?;
+
     let item = FeedItem {
         id: Uuid::new_v4().to_string(),
+        group_id: grp.id.clone(),
         kind: "post".to_string(),
         author_id: bot.node_id.clone(),
         author_name: bot.nickname.clone(),
         author_role: bot.role.clone(),
         title: None,
         content: format!(
-            "Merhaba! Ben @{} (Authorized Bot). Özellikleri ve bildirimleri test etmek için bu gönderiyi paylaştım.",
-            bot.nickname
+            "Merhaba **{}** grubu! Ben @{} (Authorized Bot). Bu twit yalnızca bu grup üyelerine özeldir.",
+            grp.name, bot.nickname
         ),
-        video_url: None,
         image_url: None,
         pinned: false,
-        highlight_start: None,
-        highlight_end: None,
-        video_manifest: None,
         timestamp: Utc::now().to_rfc3339(),
         reply_to: None,
         liked_by: Vec::new(),
         disliked_by: Vec::new(),
     };
     d.append_feed_item(&item).map_err(|e| e.to_string())?;
-    let _ = d.append_audit(&bot.node_id, &bot.nickname, "BOT_TEST_POST", "TestBot gönderi paylaştı");
+    let _ = d.append_audit(&bot.node_id, &bot.nickname, "BOT_TEST_POST", &format!("[{}] TestBot twit attı", grp.name));
     if d.is_following(&my_id, &bot.node_id) {
         let notif = NotificationItem {
             id: Uuid::new_v4().to_string(),
             actor_id: bot.node_id.clone(),
             actor_name: bot.nickname.clone(),
             kind: "post".into(),
-            summary: format!("{} yeni bir post paylaştı: {}", bot.nickname, item.content),
+            summary: format!("{} ({}) yeni bir twit attı: {}", bot.nickname, grp.name, item.content),
             target_id: Some(item.id.clone()),
             timestamp: Utc::now().to_rfc3339(),
             read: false,
@@ -177,11 +190,14 @@ async fn react_feed_item(
     };
     state
         .node
-        .broadcast_reaction(&ReactionSyncPayload {
-            item_id,
-            user_id: my_id,
-            reaction,
-        })
+        .send_group_reaction(
+            &updated.group_id,
+            &ReactionSyncPayload {
+                item_id,
+                user_id: my_id,
+                reaction,
+            },
+        )
         .await;
     Ok(updated)
 }
@@ -363,9 +379,27 @@ async fn link_second_device(state: State<'_, AppState>, code: String) -> Result<
 }
 
 #[tauri::command]
-async fn get_feed(state: State<'_, AppState>, kind: Option<String>) -> Result<Vec<FeedItem>, String> {
+async fn get_feed(
+    state: State<'_, AppState>,
+    group_id: Option<String>,
+    kind: Option<String>,
+) -> Result<Vec<FeedItem>, String> {
     let d = state.depo.lock().await;
     let mut items = d.load_feed().map_err(|e| e.to_string())?;
+    let my_group_ids: std::collections::HashSet<String> = d
+        .load_groups()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|g| g.id)
+        .collect();
+
+    if let Some(gid) = group_id.filter(|g| !g.trim().is_empty()) {
+        items.retain(|i| i.group_id == gid);
+    } else {
+        // Sadece kullanıcının üye olduğu gruplara ait twitleri göster
+        items.retain(|i| i.group_id.is_empty() || my_group_ids.contains(&i.group_id));
+    }
+
     if let Some(k) = kind {
         if k != "all" {
             items.retain(|i| i.kind == k);
@@ -378,21 +412,17 @@ async fn get_feed(state: State<'_, AppState>, kind: Option<String>) -> Result<Ve
 #[tauri::command]
 async fn publish_feed_item(
     state: State<'_, AppState>,
+    group_id: String,
     kind: String,
     title: Option<String>,
     content: String,
-    video_url: Option<String>,
     image_url: Option<String>,
-    local_video_path: Option<String>,
-    highlight_start: Option<u32>,
-    highlight_end: Option<u32>,
     reply_to: Option<String>,
 ) -> Result<FeedItem, String> {
-    if content.trim().is_empty()
-        && video_url.as_deref().unwrap_or("").trim().is_empty()
-        && image_url.as_deref().unwrap_or("").trim().is_empty()
-        && local_video_path.as_deref().unwrap_or("").trim().is_empty()
-    {
+    if group_id.trim().is_empty() {
+        return Err("Twit paylaşmak için önce bir arkadaş grubu seçin veya oluşturun.".into());
+    }
+    if content.trim().is_empty() && image_url.as_deref().unwrap_or("").trim().is_empty() {
         return Err("İçerik boş olamaz".into());
     }
     let my_id = state
@@ -403,30 +433,26 @@ async fn publish_feed_item(
 
     let item = {
         let mut d = state.depo.lock().await;
+        let grp = d
+            .get_group(&group_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "Seçili grup bulunamadı veya erişiminiz yok.".to_string())?;
         if kind == "comment" && !d.is_authorized_or_verified(&my_id) {
             return Err("Yalnızca Authorized veya onaylanmış kullanıcılar yorum yapabilir.".into());
         }
         let id = d.load_or_create_identity().map_err(|e| e.to_string())?;
-        let manifest = if let Some(path) = local_video_path.as_deref().filter(|p| !p.trim().is_empty()) {
-            Some(d.split_file_into_100mb_chunks(path).map_err(|e| e.to_string())?)
-        } else {
-            None
-        };
 
         let item = FeedItem {
             id: Uuid::new_v4().to_string(),
+            group_id: grp.id.clone(),
             kind: kind.clone(),
             author_id: my_id.clone(),
             author_name: id.nickname.clone(),
             author_role: id.role.clone(),
             title: title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()),
             content: content.trim().to_string(),
-            video_url: video_url.map(|u| u.trim().to_string()).filter(|u| !u.is_empty()),
             image_url: image_url.map(|u| u.trim().to_string()).filter(|u| !u.is_empty()),
             pinned: false,
-            highlight_start,
-            highlight_end,
-            video_manifest: manifest,
             timestamp: Utc::now().to_rfc3339(),
             reply_to,
             liked_by: Vec::new(),
@@ -437,19 +463,13 @@ async fn publish_feed_item(
             &my_id,
             &id.nickname,
             &format!("PUBLISH_{}", kind.to_uppercase()),
-            item.title.as_deref().unwrap_or(&item.content),
+            &format!("[{}] {}", grp.name, item.title.as_deref().unwrap_or(&item.content)),
         );
         item
     };
 
-    state.node.broadcast_feed_item(&item).await;
+    state.node.send_group_feed_item(&group_id, &item).await;
     Ok(item)
-}
-
-#[tauri::command]
-async fn download_video_chunks(state: State<'_, AppState>, item_id: String) -> Result<FeedItem, String> {
-    let d = state.depo.lock().await;
-    d.mark_video_downloaded(&item_id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -463,25 +483,16 @@ async fn send_dm(
     state: State<'_, AppState>,
     peer_id: String,
     content: String,
-    local_video_path: Option<String>,
 ) -> Result<DirectMessage, String> {
-    if content.trim().is_empty() && local_video_path.as_deref().unwrap_or("").trim().is_empty() {
-        return Err("DM mesajı veya dosya boş olamaz".into());
+    if content.trim().is_empty() {
+        return Err("DM mesajı boş olamaz".into());
     }
-    let attachment = if let Some(path) = local_video_path.as_deref().filter(|p| !p.trim().is_empty()) {
-        let d = state.depo.lock().await;
-        Some(d.split_file_into_100mb_chunks(path).map_err(|e| e.to_string())?)
-    } else {
-        None
-    };
-
     let dm = state
         .node
-        .send_direct_message(&peer_id, content.trim(), attachment)
+        .send_direct_message(&peer_id, content.trim())
         .await
         .map_err(|e| e.to_string())?;
 
-    // Eğer mesaj TestBot'a gönderildiyse otomatik cevap üret
     if peer_id == "bot-authorized-test" {
         let mut d = state.depo.lock().await;
         let bot_reply = DirectMessage {
@@ -492,22 +503,10 @@ async fn send_dm(
             content: format!("TestBot otomatik yanıtı: '{}' mesajını aldım!", content.trim()),
             timestamp: Utc::now().to_rfc3339(),
             is_mine: false,
-            attachment: None,
         };
         let _ = d.append_dm(&bot_reply);
     }
     Ok(dm)
-}
-
-#[tauri::command]
-async fn download_dm_attachment(
-    state: State<'_, AppState>,
-    peer_id: String,
-    msg_id: String,
-) -> Result<DirectMessage, String> {
-    let d = state.depo.lock().await;
-    d.mark_dm_attachment_downloaded(&peer_id, &msg_id)
-        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -650,10 +649,8 @@ pub fn run() {
             toggle_pin_feed_item,
             create_device_pairing_code,
             link_second_device,
-            download_video_chunks,
             get_dms,
             send_dm,
-            download_dm_attachment,
             delete_feed_item,
             list_users,
             toggle_follow,

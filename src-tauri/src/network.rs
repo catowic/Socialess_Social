@@ -13,7 +13,7 @@ use tokio::time::{timeout, Duration};
 
 use crate::crypto;
 use crate::storage::{
-    ChatMessage, Depo, DirectMessage, FeedItem, Group, NotificationItem, PeerInfo, VideoManifest,
+    ChatMessage, Depo, DirectMessage, FeedItem, Group, NotificationItem, PeerInfo,
 };
 
 pub const ALPN: &[u8] = b"kordon-p2p/1.0";
@@ -107,7 +107,6 @@ pub struct DmSyncPayload {
     pub sender_name: String,
     pub content: String,
     pub timestamp: String,
-    pub attachment: Option<VideoManifest>,
 }
 
 pub struct P2PNode {
@@ -321,7 +320,9 @@ impl P2PNode {
             }
             WireAction::FeedPublish { ciphertext_b64 } => {
                 let plain = crypto::decrypt_message(&group.key_hex, &group.id, &ciphertext_b64)?;
-                let item: FeedItem = serde_json::from_slice(&plain)?;
+                let mut item: FeedItem = serde_json::from_slice(&plain)?;
+                // Sıkı grup izolasyonu: gelen twit yalnızca el sıkışılan gruba aittir
+                item.group_id = group.id.clone();
                 let inserted = {
                     let mut d = self.depo.lock().await;
                     let ins = d.append_feed_item(&item)?;
@@ -331,7 +332,7 @@ impl P2PNode {
                             &item.author_id,
                             &item.author_name,
                             &format!("P2P_{}", item.kind.to_uppercase()),
-                            item.title.as_deref().unwrap_or(&item.content),
+                            &format!("[{}] {}", group.name, item.title.as_deref().unwrap_or(&item.content)),
                         );
                         if fol {
                             let notif = NotificationItem {
@@ -340,8 +341,9 @@ impl P2PNode {
                                 actor_name: item.author_name.clone(),
                                 kind: item.kind.clone(),
                                 summary: format!(
-                                    "{} yeni bir {} paylaştı: {}",
+                                    "{} ({}) yeni bir {} paylaştı: {}",
                                     item.author_name,
+                                    group.name,
                                     item.kind,
                                     item.title.as_deref().unwrap_or(&item.content)
                                 ),
@@ -390,7 +392,6 @@ impl P2PNode {
                     content: payload.content.clone(),
                     timestamp: payload.timestamp,
                     is_mine: false,
-                    attachment: payload.attachment,
                 };
                 let inserted = {
                     let mut d = self.depo.lock().await;
@@ -517,9 +518,42 @@ impl P2PNode {
         }
     }
 
-    pub async fn broadcast_feed_item(&self, item: &FeedItem) {
-        self.broadcast_encrypted_json(item, |c| WireAction::FeedPublish { ciphertext_b64: c })
-            .await;
+    pub async fn send_group_feed_item(&self, group_id: &str, item: &FeedItem) {
+        let Some(my_node_id) = self.node_id_string().await else {
+            return;
+        };
+        let (group_opt, my_name) = {
+            let d = self.depo.lock().await;
+            let g = d.get_group(group_id).ok().flatten();
+            let id = d.load_or_create_identity().ok();
+            (g, id.map(|i| i.nickname).unwrap_or_default())
+        };
+        let Some(group) = group_opt else {
+            return;
+        };
+        let Ok(plain) = serde_json::to_vec(item) else {
+            return;
+        };
+        let Ok(ciphertext_b64) = crypto::encrypt_message(&group.key_hex, &group.id, &plain) else {
+            return;
+        };
+        let action = WireAction::FeedPublish { ciphertext_b64 };
+
+        for peer in group.peers.clone() {
+            if peer.node_id == my_node_id {
+                continue;
+            }
+            let ep_opt = self.endpoint.read().await.clone();
+            let grp = group.clone();
+            let act = action.clone();
+            let my_id_c = my_node_id.clone();
+            let my_name_c = my_name.clone();
+            tokio::spawn(async move {
+                if let Some(ep) = ep_opt {
+                    let _ = send_to_peer_with_ep(&ep, &grp, &peer, &my_id_c, &my_name_c, act).await;
+                }
+            });
+        }
     }
 
     pub async fn broadcast_profile(&self, profile: &ProfileSyncPayload) {
@@ -527,16 +561,52 @@ impl P2PNode {
             .await;
     }
 
-    pub async fn broadcast_reaction(&self, reaction: &ReactionSyncPayload) {
-        self.broadcast_encrypted_json(reaction, |c| WireAction::FeedReaction { ciphertext_b64: c })
-            .await;
+    pub async fn send_group_reaction(&self, group_id: &str, reaction: &ReactionSyncPayload) {
+        if group_id.is_empty() {
+            self.broadcast_encrypted_json(reaction, |c| WireAction::FeedReaction { ciphertext_b64: c })
+                .await;
+            return;
+        }
+        let Some(my_node_id) = self.node_id_string().await else {
+            return;
+        };
+        let (group_opt, my_name) = {
+            let d = self.depo.lock().await;
+            let g = d.get_group(group_id).ok().flatten();
+            let id = d.load_or_create_identity().ok();
+            (g, id.map(|i| i.nickname).unwrap_or_default())
+        };
+        let Some(group) = group_opt else {
+            return;
+        };
+        let Ok(plain) = serde_json::to_vec(reaction) else {
+            return;
+        };
+        let Ok(ciphertext_b64) = crypto::encrypt_message(&group.key_hex, &group.id, &plain) else {
+            return;
+        };
+        let action = WireAction::FeedReaction { ciphertext_b64 };
+        for peer in group.peers.clone() {
+            if peer.node_id == my_node_id {
+                continue;
+            }
+            let ep_opt = self.endpoint.read().await.clone();
+            let grp = group.clone();
+            let act = action.clone();
+            let my_id_c = my_node_id.clone();
+            let my_name_c = my_name.clone();
+            tokio::spawn(async move {
+                if let Some(ep) = ep_opt {
+                    let _ = send_to_peer_with_ep(&ep, &grp, &peer, &my_id_c, &my_name_c, act).await;
+                }
+            });
+        }
     }
 
     pub async fn send_direct_message(
         &self,
         target_peer_id: &str,
         content: &str,
-        attachment: Option<VideoManifest>,
     ) -> Result<DirectMessage> {
         let my_id = self
             .node_id_string()
@@ -557,7 +627,6 @@ impl P2PNode {
             content: content.to_string(),
             timestamp: Utc::now().to_rfc3339(),
             is_mine: true,
-            attachment: attachment.clone(),
         };
 
         {
@@ -566,14 +635,12 @@ impl P2PNode {
             let _ = d.append_audit(&my_id, &my_name, "DM_SEND", &format!("Alıcı: {target_peer_id}"));
         }
 
-        // Ortak gruptan eş adresini bul ve şifreli gönder
         let payload = DmSyncPayload {
             id: dm.id.clone(),
             sender_id: my_id.clone(),
             sender_name: my_name.clone(),
             content: dm.content.clone(),
             timestamp: dm.timestamp.clone(),
-            attachment,
         };
         let plain = serde_json::to_vec(&payload)?;
 

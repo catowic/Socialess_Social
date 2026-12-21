@@ -4,7 +4,7 @@
 
 <h1 align="center">Kordon P2P</h1>
 <p align="center">
-  <strong>Anahtar korumalı, uçtan uca şifreli, yerel depolamalı P2P sosyal platform ve grup/DM sohbet uygulaması</strong>
+  <strong>Anahtar korumalı, uçtan uca şifreli, yerel depolamalı P2P gizli arkadaş twit grupları ve DM uygulaması</strong>
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@
 
 ---
 
-**Kordon P2P** (`Socialess_Social`), merkezi bir sunucuya ihtiyaç duymadan çalışan, **HMAC-SHA256 anahtar doğrulamalı**, **ChaCha20-Poly1305 uçtan uca şifreli** ve **local-first** (`./depo/`) bir masaüstü sosyal ağ ve mesajlaşma uygulamasıdır. Discord tarzı sabit ikon rayı, zengin metinli post/bildiri akışı, 10 saniyelik video highlight + 100 MB parçalama sistemi ve rol tabanlı Admin Paneli'ni tek bir koyu monochrome arayüzde birleştirir.
+**Kordon P2P** (`Socialess_Social`), merkezi bir sunucuya ihtiyaç duymadan çalışan, **HMAC-SHA256 anahtar doğrulamalı**, **ChaCha20-Poly1305 uçtan uca şifreli** ve **local-first** (`./depo/`) bir masaüstü **gizli twit grubu** platformudur. Arkadaş grupları tanıdıklar vasıtasıyla paylaştıkları `krd1:...` davet biletleriyle bir araya gelir; her grubun kendi **özel twit akışı** vardır ve bir grupta atılan twitler, yanıtlar ve tepkiler **yalnızca o grubun üyeleri** tarafından görülür.
 
 ---
 
@@ -43,26 +43,27 @@
 | Alan | Tasarım & İşlev |
 | :--- | :--- |
 | **Minimal Sabit İkon Rayı** | `64px` genişliğinde, açılıp kapanmayan, hover ile isim gösteren `#0a0a0c` monochrome ray. En üstte çevrimiçi noktalı **Profil Avatarınız** yer alır. |
-| **Postlar & Bildiriler** | `comment-thread.tsx` uyarlaması: zengin metin (`**kalın**`, `*italik*`, `` `kod` ``, `@etiket`), resim/GIF ekleme, sıralama/filtreleme ve açılır-kapanır alt yorum dalları. |
-| **Videolar & Profil** | 10 saniyelik highlight seçimi, 100 MB parçalı video teklifi, X tarzı hover profil kartı ve YouTube tarzı banner + istatistikli kanal sayfası. |
+| **Gizli Twit Grupları** | `comment-thread.tsx` uyarlaması: her grubun kendi şifreli Twitter/X akışı, zengin metin (`**kalın**`, `*italik*`, `` `kod` ``, `@etiket`), resim/GIF ekleme, sıralama/filtreleme ve açılır-kapanır yanıt dalları. |
+| **Ana Akış & Profil** | Üyesi olduğunuz tüm grupların birleşik twit akışı (`#GrupAdı` rozetiyle), X tarzı hover profil kartı ve banner + istatistikli profil sayfası. |
 | **Statik Bildirim Zili** | Sağ üstte her zaman sabit durur; takip ettiğiniz kişiler paylaşım yaptığında veya DM geldiğinde sayaç güncellenir. |
 
 ---
 
 ## ✨ Özellikler
 
-- **Sosyal Akış (3 Sekme):**
-  - **Postlar & Bildiriler:** Zengin metin araç çubuğu (`Ctrl + Enter`), resim/GIF desteği (URL veya yerel dosya), `En Yeni / En Eski / Popüler` sıralama, `Tümü / Bildiri / Yanıtsız` filtreleri.
-  - **Videolar:** Harici `.mp4/.webm` URL veya yerel dosya yolu ile **10 saniyelik highlight** (`#t=başlangıç,bitiş`) ve **100 MB parçalı** indirme yapısı.
+- **Gizli Grup Twit Akışı (Twitter/X Mantığı):**
+  - **Sadece Grup Üyelerine Özel:** Her twit, seçilen grubun 256-bit `ChaCha20-Poly1305` anahtarıyla şifrelenir ve **yalnızca o grubun eşlerine** iletilir; grupta olmayan hiç kimse twitleri göremez.
+  - **Birleşik Ana Akış & Grup Sekmeleri:** Sol menüden belirli bir `#grup` seçerek yalnızca o grubun twit akışına girebilir veya **Ana Akış** üzerinden üyesi olduğunuz tüm grupların twitlerini `#GrupAdı` rozetleriyle birleşik takip edebilirsiniz.
+  - **Zengin Metin & Yanıt Dalları:** `**kalın**`, `*italik*`, `` `kod` ``, `@etiket`, resim/GIF (URL veya yerel dosya), `Ctrl + Enter` gönderim, `En Yeni / En Eski / Popüler` sıralama, `Tümü / Bildiri / Yanıtsız` filtreleri ve açılır-kapanır alt yanıt dalları.
   - **Takipleşme:** Ağdaki kullanıcılar, takipçi/takip sayıları, **Takip Et / Takiptesin**, **Profili Gör** ve **DM** kısayolları.
 - **Profil, Hover Kartı & Sabitleme (Pinleme):**
   - Görünen ad, özel `@handle`, bio, profil resmi ve banner özelleştirme (**P2P üzerinden eşlere yayınlanır**).
-  - Post/video avatarının üzerine gelince açılan **Hover Profil Kartı** ve tıklayınca açılan **YouTube tarzı kanal sayfası**.
+  - Twit avatarının üzerine gelince açılan **Hover Profil Kartı** ve tıklayınca açılan **banner + istatistikli profil sayfası**.
   - **Sabitleme (Pinleme):** Yalnızca **profil sayfasında** (`authorized` / `admin` kullanıcılar için) aktiftir; ana akışta gösterilmez.
-- **Şifreli Gruplar & Birebir DM:**
-  - Her grup için 256-bit (32 bayt) özel anahtar; farklı Wi-Fi veya CGNAT ağları arasında **`krd1:...` davet bileti** ile bağlantı.
-  - Birebir şifreli **DM** ve isteğe bağlı 100 MB parçalı video teklifi.
-  - **`@TestBot` (Authorized):** Otomatik gönderi ve DM yanıtlarıyla özellikleri tek başınıza test etme imkanı.
+- **Davet Biletleri (`krd1:...`) & Birebir DM:**
+  - Tanıdıklar üzerinden paylaşılan `krd1:...` davet bileti ile farklı Wi-Fi veya CGNAT ağlarından gizli twit grubuna katılma.
+  - Birebir şifreli **DM** sohbetleri (yalnızca ilgili iki kullanıcı arasında).
+  - **`@TestBot` (Authorized):** Seçili gruba otomatik test twiti ve DM yanıtı üreterek özellikleri tek başınıza test etme imkanı.
 - **Yetkilendirme, Dashboard & Admin Paneli:**
   - **Beğeni / Dislike** ve **Alt Yorumlar** yalnızca onaylanmış (`admin`, `authorized`, `react`/`comment`/`verified` yetkili) kullanıcılara açıktır.
   - **Admin Rol Kilidi:** `admin` olan bir kullanıcı kendi rolünü düşüremez (hem UI hem Rust backend korumalı).
@@ -112,12 +113,11 @@ depo/
 ├── identity.json          # Kişisel kimlik, rol, bio, avatar, banner, linked_devices
 ├── users.json             # Ağdaki kullanıcılar, roller, yetkiler, takipçi/takip listeleri
 ├── groups.json            # Gruplar, 256-bit grup anahtarları ve bilinen eş adresleri
-├── feed.jsonl             # Tüm post, bildiri, video ve yorum kayıtları
+├── feed.jsonl             # Tüm grup twitleri, bildiriler ve yanıt kayıtları (group_id izoleli)
 ├── notifications.json     # Statik bildirim zili geçmişi
 ├── audit.jsonl            # Kim ne yaptı denetim kayıtları
 ├── chats/<group_id>.jsonl # Grup sohbet mesaj geçmişi
-├── dms/<peer_id>.jsonl    # Birebir DM mesaj geçmişi
-└── media/<media_id>/      # 100 MB parçalara bölünmüş videolar (part_0.bin, ...)
+└── dms/<peer_id>.jsonl    # Birebir DM mesaj geçmişi
 ```
 
 </details>
@@ -137,9 +137,9 @@ p2p-chat-rs/
 │   ├── main.tsx                       # React root
 │   ├── index.css                      # Koyu monochrome temel tema (#0a0a0c)
 │   ├── App.css                        # Arayüz + monochrome tema stilleri
-│   ├── App.tsx                        # Sol ikon rayı, video, DM, profil, admin, dashboard
+│   ├── App.tsx                        # Sol ikon rayı, gizli grup twit akışı, DM, profil, admin, dashboard
 │   └── components/ui/
-│       ├── comment-thread.tsx         # Post & Bildiri akışı ve alt yorum dalları
+│       ├── comment-thread.tsx         # Grup twit akışı, grup seçici ve yanıt dalları
 │       └── dashboard-sidebar.tsx      # Alternatif akordeon menü bileşeni
 └── src-tauri/
     ├── Cargo.toml                     # default-run = "kordon-p2p"
@@ -149,8 +149,8 @@ p2p-chat-rs/
         ├── main.rs                    # Masaüstü giriş noktası
         ├── lib.rs                     # Tauri state, IPC komutları ve temiz kapanış
         ├── crypto.rs                  # HMAC-SHA256 & ChaCha20-Poly1305
-        ├── storage.rs                 # depo/ yönetimi ve 100 MB parçalama
-        ├── network.rs                 # Iroh 1.7 Endpoint ve P2P senkronizasyon
+        ├── storage.rs                 # depo/ yönetimi ve grup izoleli feed depolama
+        ├── network.rs                 # Iroh 1.7 Endpoint ve grup bazlı P2P senkronizasyon
         └── bin/kordon-server.rs       # Headless şifreli sync düğümü (kordon-sync/1.0)
 ```
 
@@ -163,8 +163,8 @@ p2p-chat-rs/
 | :--- | :--- |
 | **Kimlik & Profil** | `get_status`, `set_nickname`, `update_profile`, `rotate_personal_key`, `create_device_pairing_code`, `link_second_device` |
 | **Gruplar** | `list_groups`, `create_group`, `rotate_group_key`, `get_invite_ticket`, `join_group_with_ticket`, `get_messages`, `send_message` |
-| **Akış & Video** | `get_feed`, `publish_feed_item`, `react_feed_item`, `toggle_pin_feed_item`, `delete_feed_item`, `download_video_chunks` |
-| **DM** | `get_dms`, `send_dm`, `download_dm_attachment` |
+| **Grup Twit Akışı** | `get_feed`, `publish_feed_item`, `react_feed_item`, `toggle_pin_feed_item`, `delete_feed_item` |
+| **DM** | `get_dms`, `send_dm` |
 | **Takip & Bildirim** | `list_users`, `toggle_follow`, `get_notifications`, `mark_notifications_read` |
 | **Yönetim & Test** | `set_user_role`, `get_audit_logs`, `get_dashboard_stats`, `trigger_test_bot_post` |
 
@@ -208,7 +208,7 @@ Her `main` push işleminde `.github/workflows/build.yml` otomatik çalışır.
 
 ## 🗺️ Yol Haritası
 
-- [ ] Gerçek ağ üzerinden 100 MB video parça transferi (`ChunkRequest` / `ChunkResponse`)
+- [ ] Grup içi gerçek zamanlı çevrimiçi üye listesi ve okundu/yazıyor göstergesi
 - [ ] Takip etme ve Admin yetki değişikliklerinin P2P yayını
 - [ ] Masaüstü arayüzüne `kordon-server` adres/sync bağlantısı eklenmesi
 - [ ] Kategorili arama ve `#hashtag` filtreleme

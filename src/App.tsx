@@ -8,37 +8,28 @@ import {
   Copy,
   RefreshCw,
   Send,
-  MessageSquareReply,
   Users,
   FolderLock,
   Eye,
   EyeOff,
   X,
   Bell,
-  Video,
   MessageSquare,
   UserPlus,
   UserCheck,
   LayoutDashboard,
   UserCog,
-  Compass,
-  Megaphone,
-  Trash2,
-  ThumbsUp,
-  ThumbsDown,
   Pencil,
   ArrowLeft,
-  Download,
   Mail,
   Sparkles,
-  Image as ImageIcon,
   Pin,
   Smartphone,
   Home,
   Settings,
   User,
 } from "lucide-react";
-import { CommentThreadFeed } from "./components/ui/comment-thread";
+import { CommentThreadFeed, type ThreadPostItem } from "./components/ui/comment-thread";
 import "./App.css";
 
 interface PeerInfo {
@@ -56,47 +47,6 @@ interface Group {
   created_at: string;
 }
 
-interface ChatMessage {
-  id: string;
-  group_id: string;
-  sender_id: string;
-  sender_name: string;
-  content: string;
-  timestamp: string;
-  reply_to?: string | null;
-  is_mine: boolean;
-}
-
-interface VideoManifest {
-  media_id: string;
-  file_name: string;
-  total_bytes: number;
-  chunk_count: number;
-  chunk_size: number;
-  downloaded_chunks: number[];
-  local_path?: string | null;
-}
-
-interface FeedItem {
-  id: string;
-  kind: "video" | "post" | "bildiri" | "comment";
-  author_id: string;
-  author_name: string;
-  author_role: string;
-  title?: string | null;
-  content: string;
-  video_url?: string | null;
-  image_url?: string | null;
-  pinned?: boolean;
-  highlight_start?: number | null;
-  highlight_end?: number | null;
-  video_manifest?: VideoManifest | null;
-  timestamp: string;
-  reply_to?: string | null;
-  liked_by: string[];
-  disliked_by: string[];
-}
-
 interface DirectMessage {
   id: string;
   peer_id: string;
@@ -105,7 +55,6 @@ interface DirectMessage {
   content: string;
   timestamp: string;
   is_mine: boolean;
-  attachment?: VideoManifest | null;
 }
 
 interface NetworkUser {
@@ -145,7 +94,7 @@ interface AuditEntry {
 
 interface DashboardStats {
   total_posts: number;
-  total_videos: number;
+  total_comments: number;
   total_bildiri: number;
   total_users: number;
   total_groups: number;
@@ -162,8 +111,7 @@ interface AppStatus {
 }
 
 const ALL_PERMISSIONS = [
-  { id: "post", label: "Post" },
-  { id: "video", label: "Video" },
+  { id: "post", label: "Twit" },
   { id: "bildiri", label: "Bildiri" },
   { id: "comment", label: "Yorum" },
   { id: "react", label: "Beğeni/Dislike" },
@@ -173,7 +121,7 @@ const ALL_PERMISSIONS = [
 ];
 
 type MainView = "feed" | "group" | "dashboard" | "admin" | "profile" | "dm";
-type FeedTab = "videos" | "posts" | "follows";
+type FeedTab = "posts" | "follows";
 
 export default function App() {
   const [status, setStatus] = useState<AppStatus | null>(null);
@@ -181,42 +129,23 @@ export default function App() {
   const [mainView, setMainView] = useState<MainView>("feed");
   const [feedTab, setFeedTab] = useState<FeedTab>("posts");
 
-  // Groups & Group Chat
+  // Groups
   const [groups, setGroups] = useState<Group[]>([]);
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
-  const activeGroupIdRef = useRef<string | null>(null);
-  activeGroupIdRef.current = activeGroupId;
-  const [groupMessages, setGroupMessages] = useState<ChatMessage[]>([]);
-  const [groupComposer, setGroupComposer] = useState("");
-  const [groupReplyTo, setGroupReplyTo] = useState<ChatMessage | null>(null);
+  const [composerGroupId, setComposerGroupId] = useState<string>("");
   const [showKey, setShowKey] = useState(false);
   const [showPersonalKey, setShowPersonalKey] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [groupKeyOpen, setGroupKeyOpen] = useState(false);
   const [railTooltip, setRailTooltip] = useState<{ label: string; top: number; left: number } | null>(null);
 
-  const showRailTip = (e: React.MouseEvent<HTMLElement>, label: string) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    setRailTooltip({ label, top: rect.top + rect.height / 2, left: rect.right + 10 });
-  };
-
-  const hideRailTip = () => setRailTooltip(null);
-
-  // Social Feed & Comments
-  const [feedItems, setFeedItems] = useState<FeedItem[]>([]);
+  // Feed & Composer
+  const [feedItems, setFeedItems] = useState<ThreadPostItem[]>([]);
   const [users, setUsers] = useState<NetworkUser[]>([]);
   const [postKind, setPostKind] = useState<"post" | "bildiri">("post");
   const [postTitle, setPostTitle] = useState("");
   const [postContent, setPostContent] = useState("");
   const [postImageUrl, setPostImageUrl] = useState("");
-  const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
-
-  // Video Composer (10s highlight + 100MB chunking)
-  const [videoTitle, setVideoTitle] = useState("");
-  const [videoUrl, setVideoUrl] = useState("");
-  const [localVideoPath, setLocalVideoPath] = useState("");
-  const [highlightStart, setHighlightStart] = useState("0");
-  const [videoDesc, setVideoDesc] = useState("");
 
   // DM State
   const [dmPeerId, setDmPeerId] = useState<string | null>(null);
@@ -224,7 +153,6 @@ export default function App() {
   dmPeerIdRef.current = dmPeerId;
   const [dmMessages, setDmMessages] = useState<DirectMessage[]>([]);
   const [dmComposer, setDmComposer] = useState("");
-  const [dmVideoPath, setDmVideoPath] = useState("");
 
   // Profile View & Hover Card
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
@@ -268,6 +196,12 @@ export default function App() {
   const canComment =
     isPrivileged || (me?.permissions.includes("comment") ?? false) || (me?.permissions.includes("verified") ?? false);
 
+  const showRailTip = (e: React.MouseEvent<HTMLElement>, label: string) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    setRailTooltip({ label, top: rect.top + rect.height / 2, left: rect.right + 10 });
+  };
+  const hideRailTip = () => setRailTooltip(null);
+
   const notify = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3500);
@@ -276,7 +210,7 @@ export default function App() {
   const loadAllSocial = async () => {
     try {
       const [f, u, n] = await Promise.all([
-        invoke<FeedItem[]>("get_feed", { kind: "all" }),
+        invoke<ThreadPostItem[]>("get_feed", { groupId: null, kind: "all" }),
         invoke<NetworkUser[]>("list_users"),
         invoke<NotificationItem[]>("get_notifications"),
       ]);
@@ -305,7 +239,12 @@ export default function App() {
   const refreshGroups = async (selectId?: string) => {
     const list = await invoke<Group[]>("list_groups");
     setGroups(list);
-    if (selectId) setActiveGroupId(selectId);
+    if (selectId) {
+      setActiveGroupId(selectId);
+      setComposerGroupId(selectId);
+    } else if (!composerGroupId && list.length > 0) {
+      setComposerGroupId(list[0].id);
+    }
   };
 
   useEffect(() => {
@@ -324,14 +263,7 @@ export default function App() {
       invoke<AppStatus>("get_status").then(setStatus).catch(() => {});
       loadAllSocial();
     });
-    const u2 = listen<ChatMessage>("new-message", (ev) => {
-      const msg = ev.payload;
-      setGroupMessages((prev) => {
-        if (prev.some((m) => m.id === msg.id) || msg.group_id !== activeGroupIdRef.current) return prev;
-        return [...prev, msg];
-      });
-    });
-    const u3 = listen<FeedItem>("feed-updated", () => loadAllSocial());
+    const u3 = listen<ThreadPostItem>("feed-updated", () => loadAllSocial());
     const u4 = listen<NotificationItem>("new-notification", (ev) => {
       setNotifications((prev) => [ev.payload, ...prev]);
     });
@@ -346,7 +278,6 @@ export default function App() {
 
     return () => {
       u1.then((f) => f());
-      u2.then((f) => f());
       u3.then((f) => f());
       u4.then((f) => f());
       u5.then((f) => f());
@@ -354,13 +285,6 @@ export default function App() {
       u7.then((f) => f());
     };
   }, []);
-
-  useEffect(() => {
-    if (activeGroupId) {
-      invoke<ChatMessage[]>("get_messages", { groupId: activeGroupId }).then(setGroupMessages);
-      setGroupReplyTo(null);
-    }
-  }, [activeGroupId]);
 
   useEffect(() => {
     if (dmPeerId) {
@@ -411,84 +335,41 @@ export default function App() {
     reader.readAsDataURL(file);
   };
 
-  const handlePublishPost = async () => {
-    if (!postContent.trim()) return;
+  const handlePublishToGroup = async (targetGroupId: string) => {
+    if (!targetGroupId) {
+      notify("Twit paylaşmak için önce bir arkadaş grubu seç veya oluştur!");
+      return;
+    }
+    if (!postContent.trim() && !postImageUrl.trim()) return;
     try {
-      await invoke<FeedItem>("publish_feed_item", {
+      await invoke<ThreadPostItem>("publish_feed_item", {
+        groupId: targetGroupId,
         kind: postKind,
         title: postKind === "bildiri" ? postTitle || "Resmi Bildiri" : null,
         content: postContent,
-        videoUrl: null,
         imageUrl: postImageUrl || null,
-        localVideoPath: null,
-        highlightStart: null,
-        highlightEnd: null,
         replyTo: null,
       });
       setPostTitle("");
       setPostContent("");
       setPostImageUrl("");
       await loadAllSocial();
-      notify(postKind === "bildiri" ? "Bildiri yayınlandı" : "Post paylaşıldı");
+      notify(postKind === "bildiri" ? "Grup bildirisi yayınlandı" : "Grup twiti paylaşıldı");
     } catch (e) {
       notify(String(e));
     }
   };
 
-  const handlePublishVideo = async () => {
-    if (!videoUrl.trim() && !localVideoPath.trim() && !videoDesc.trim()) return;
-    const startSec = Math.max(0, parseInt(highlightStart || "0", 10) || 0);
-    const endSec = startSec + 10;
+  const handleAddComment = async (parentId: string, groupId: string, text: string) => {
     try {
-      await invoke<FeedItem>("publish_feed_item", {
-        kind: "video",
-        title: videoTitle || "Başlıksız Video",
-        content: videoDesc,
-        videoUrl: videoUrl || null,
-        imageUrl: null,
-        localVideoPath: localVideoPath || null,
-        highlightStart: startSec,
-        highlightEnd: endSec,
-        replyTo: null,
-      });
-      setVideoTitle("");
-      setVideoUrl("");
-      setLocalVideoPath("");
-      setHighlightStart("0");
-      setVideoDesc("");
-      await loadAllSocial();
-      notify("Video (10 sn highlight & 100 MB parça sistemiyle) yayınlandı!");
-    } catch (e) {
-      notify(String(e));
-    }
-  };
-
-  const handleDownloadVideo = async (itemId: string) => {
-    try {
-      const updated = await invoke<FeedItem>("download_video_chunks", { itemId });
-      setFeedItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
-      notify("Video 100 MB parçalar halinde depo/media/ içine indirildi!");
-    } catch (e) {
-      notify(String(e));
-    }
-  };
-
-  const handleAddComment = async (parentId: string) => {
-    const text = (commentInputs[parentId] ?? "").trim();
-    if (!text) return;
-    try {
-      await invoke<FeedItem>("publish_feed_item", {
+      await invoke<ThreadPostItem>("publish_feed_item", {
+        groupId: groupId || activeGroupId || composerGroupId,
         kind: "comment",
         title: null,
         content: text,
-        videoUrl: null,
         imageUrl: null,
-        localVideoPath: null,
-        highlightStart: null,
-        highlightEnd: null,
         replyTo: parentId,
       });
-      setCommentInputs((prev) => ({ ...prev, [parentId]: "" }));
       await loadAllSocial();
     } catch (e) {
       notify(String(e));
@@ -497,9 +378,9 @@ export default function App() {
 
   const handleTogglePin = async (itemId: string) => {
     try {
-      const updated = await invoke<FeedItem>("toggle_pin_feed_item", { itemId });
+      const updated = await invoke<ThreadPostItem>("toggle_pin_feed_item", { itemId });
       setFeedItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
-      notify(updated.pinned ? "Post sabitlendi (pinlendi)!" : "Sabitleme kaldırıldı");
+      notify(updated.pinned ? "Twit profiline sabitlendi!" : "Sabitleme kaldırıldı");
     } catch (e) {
       notify(String(e));
     }
@@ -529,7 +410,7 @@ export default function App() {
 
   const handleReact = async (itemId: string, reaction: "like" | "dislike") => {
     try {
-      const updated = await invoke<FeedItem>("react_feed_item", { itemId, reaction });
+      const updated = await invoke<ThreadPostItem>("react_feed_item", { itemId, reaction });
       setFeedItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
     } catch (e) {
       notify(String(e));
@@ -541,7 +422,7 @@ export default function App() {
       await invoke<boolean>("delete_feed_item", { itemId });
       await loadAllSocial();
       await loadPrivilegedData();
-      notify("İçerik kaldırıldı");
+      notify("Twit kaldırıldı");
     } catch (e) {
       notify(String(e));
     }
@@ -564,15 +445,13 @@ export default function App() {
   };
 
   const handleSendDm = async () => {
-    if (!dmPeerId || (!dmComposer.trim() && !dmVideoPath.trim())) return;
+    if (!dmPeerId || !dmComposer.trim()) return;
     try {
-      const sent = await invoke<DirectMessage>("send_dm", {
+      await invoke<DirectMessage>("send_dm", {
         peerId: dmPeerId,
         content: dmComposer,
-        localVideoPath: dmVideoPath || null,
       });
       setDmComposer("");
-      setDmVideoPath("");
       const refreshed = await invoke<DirectMessage[]>("get_dms", { peerId: dmPeerId });
       setDmMessages(refreshed);
     } catch (e) {
@@ -584,7 +463,7 @@ export default function App() {
     try {
       const nextKey = await invoke<string>("rotate_personal_key");
       setStatus((s) => (s ? { ...s, personal_key_hex: nextKey } : s));
-      notify("Acil durum: Kişisel anahtarın yenilendi! Yeni düğüm kimliği için uygulamayı yeniden başlatabilirsin.");
+      notify("Acil durum: Kişisel anahtarın yenilendi!");
     } catch (e) {
       notify(String(e));
     }
@@ -592,19 +471,11 @@ export default function App() {
 
   const handleTriggerBotPost = async () => {
     try {
-      await invoke("trigger_test_bot_post");
-      await loadAllSocial();
-      notify("Authorized @TestBot yeni bir gönderi paylaştı!");
-    } catch (e) {
-      notify(String(e));
-    }
-  };
-
-  const handleDownloadDmAttachment = async (peerId: string, msgId: string) => {
-    try {
-      const updated = await invoke<DirectMessage>("download_dm_attachment", { peerId, msgId });
-      setDmMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
-      notify("100 MB parçalı video depo/media/ içine indirildi!");
+      await invoke("trigger_test_bot_post", {
+        groupId: mainView === "group" ? activeGroupId : composerGroupId || null,
+      });
+      await Promise.all([refreshGroups(), loadAllSocial()]);
+      notify("Authorized @TestBot gruba yeni bir twit attı!");
     } catch (e) {
       notify(String(e));
     }
@@ -633,7 +504,7 @@ export default function App() {
       setModalOpen(false);
       await refreshGroups(grp.id);
       setMainView("group");
-      notify(`"${grp.name}" grubu özel anahtarıyla kuruldu`);
+      notify(`"${grp.name}" twit grubu özel anahtarıyla kuruldu!`);
     } catch (e) {
       notify(String(e));
     }
@@ -646,7 +517,7 @@ export default function App() {
       setModalOpen(false);
       await refreshGroups(grp.id);
       setMainView("group");
-      notify(`"${grp.name}" grubuna katıldın`);
+      notify(`"${grp.name}" twit grubuna katıldın!`);
     } catch (e) {
       notify(`Katılım hatası: ${String(e)}`);
     }
@@ -656,19 +527,7 @@ export default function App() {
     if (!activeGroup) return;
     const ticket = await invoke<string>("get_invite_ticket", { groupId: activeGroup.id });
     await navigator.clipboard.writeText(ticket);
-    notify("Davet bileti kopyalandı!");
-  };
-
-  const handleSendGroupMessage = async () => {
-    if (!activeGroup || !groupComposer.trim()) return;
-    const sent = await invoke<ChatMessage>("send_message", {
-      groupId: activeGroup.id,
-      content: groupComposer,
-      replyTo: groupReplyTo ? groupReplyTo.id : null,
-    });
-    setGroupComposer("");
-    setGroupReplyTo(null);
-    setGroupMessages((prev) => [...prev, sent]);
+    notify("Grup davet bileti kopyalandı! Tanıdıklarına göndererek gruba ekleyebilirsin.");
   };
 
   const openUserProfile = (nodeId: string) => {
@@ -710,44 +569,6 @@ export default function App() {
     } catch {
       return "";
     }
-  };
-
-  const formatMB = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-
-  const renderComments = (parentId: string) => {
-    const comments = feedItems.filter((c) => c.kind === "comment" && c.reply_to === parentId).reverse();
-    return (
-      <div className="comment-thread">
-        {comments.map((c) => (
-          <div key={c.id} className="comment-item">
-            <div className="x-post-meta" style={{ marginBottom: 2 }}>
-              <strong style={{ fontSize: 12 }}>@{c.author_name}</strong>
-              <span className={`role-tag ${c.author_role}`}>{c.author_role}</span>
-              <span className="x-time">{formatTime(c.timestamp)}</span>
-            </div>
-            <div>{c.content}</div>
-          </div>
-        ))}
-        {canComment ? (
-          <div className="comment-form">
-            <input
-              className="input-dark"
-              placeholder="Yorum yaz (Authorized / Onaylı)..."
-              value={commentInputs[parentId] ?? ""}
-              onChange={(e) => setCommentInputs((p) => ({ ...p, [parentId]: e.target.value }))}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleAddComment(parentId);
-              }}
-            />
-            <button className="btn-secondary" onClick={() => handleAddComment(parentId)}>
-              <Send size={12} />
-            </button>
-          </div>
-        ) : (
-          <div className="x-time">Yorum yapma yetkisi sadece Authorized / onaylanmış kullanıcılara açıktır.</div>
-        )}
-      </div>
-    );
   };
 
   const renderAvatarWithHover = (nodeId: string, authorName: string, anchorKey: string) => {
@@ -841,22 +662,30 @@ export default function App() {
     );
   };
 
-  const videos = feedItems.filter((i) => i.kind === "video");
-  const postsAndBildiriler = feedItems.filter((i) => i.kind === "post" || i.kind === "bildiri");
+  const groupNamesMap: Record<string, string> = {};
+  for (const g of groups) groupNamesMap[g.id] = g.name;
+
+  const allPostsAndBildiriler = feedItems.filter((i) => i.kind === "post" || i.kind === "bildiri");
+  const allComments = feedItems.filter((i) => i.kind === "comment");
+
+  const activeGroupPosts = activeGroup
+    ? allPostsAndBildiriler.filter((i) => i.group_id === activeGroup.id)
+    : [];
+  const activeGroupComments = activeGroup
+    ? allComments.filter((i) => i.group_id === activeGroup.id)
+    : [];
+
   const profileUser = selectedProfileId ? getUserById(selectedProfileId) : me ?? null;
   const profilePosts = profileUser
-    ? [...feedItems.filter((i) => i.author_id === profileUser.node_id && (i.kind === "post" || i.kind === "bildiri"))].sort(
+    ? [...allPostsAndBildiriler.filter((i) => i.author_id === profileUser.node_id)].sort(
         (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
       )
-    : [];
-  const profileVideos = profileUser
-    ? feedItems.filter((i) => i.author_id === profileUser.node_id && i.kind === "video")
     : [];
   const dmPeerUser = dmPeerId ? getUserById(dmPeerId) : null;
 
   return (
     <div className="app-shell">
-      {/* 1. Minimal Sabit İkon Sidebar (DC tarzı: Profil avatarı, Akış, DM, Gruplar, Ayarlar) */}
+      {/* 1. Minimal Sabit İkon Sidebar (DC tarzı: Profil avatarı, Ana Akış, DM, Twit Grupları, Ayarlar) */}
       <aside className="dc-rail">
         <div
           className="rail-brand"
@@ -882,7 +711,7 @@ export default function App() {
           <button
             className="rail-group-btn"
             onClick={() => setMainView("feed")}
-            onMouseEnter={(e) => showRailTip(e, "Ana Akış")}
+            onMouseEnter={(e) => showRailTip(e, "Ana Akış (Tüm Gruplarım)")}
             onMouseLeave={hideRailTip}
             aria-label="Ana Akış"
           >
@@ -940,7 +769,7 @@ export default function App() {
                 setGroupKeyOpen(false);
                 setMainView("group");
               }}
-              onMouseEnter={(e) => showRailTip(e, `Grup: ${g.name}`)}
+              onMouseEnter={(e) => showRailTip(e, `Twit Grubu: ${g.name}`)}
               onMouseLeave={hideRailTip}
               aria-label={g.name}
             >
@@ -951,9 +780,9 @@ export default function App() {
           <button
             className="rail-add-btn"
             onClick={() => setModalOpen(true)}
-            onMouseEnter={(e) => showRailTip(e, "Grup Kur / Katıl")}
+            onMouseEnter={(e) => showRailTip(e, "Twit Grubu Kur / Katıl")}
             onMouseLeave={hideRailTip}
-            aria-label="Grup Kur veya Katıl"
+            aria-label="Twit Grubu Kur veya Katıl"
           >
             <Plus size={19} strokeWidth={1.75} />
           </button>
@@ -972,16 +801,13 @@ export default function App() {
         </div>
 
         {railTooltip && !profileMenuOpen && (
-          <div
-            className="rail-tooltip"
-            style={{ top: railTooltip.top, left: railTooltip.left }}
-          >
+          <div className="rail-tooltip" style={{ top: railTooltip.top, left: railTooltip.left }}>
             {railTooltip.label}
           </div>
         )}
       </aside>
 
-      {/* Profile Avatar'a Basınca Açılan Menü */}
+      {/* Profil Avatarına Basınca Açılan Menü */}
       {profileMenuOpen && (
         <>
           <div className="ds-backdrop" onClick={() => setProfileMenuOpen(false)} />
@@ -1036,24 +862,19 @@ export default function App() {
                 handleTriggerBotPost();
               }}
             >
-              <Sparkles size={14} /> TestBot Gönderi Yapsın
+              <Sparkles size={14} /> TestBot Twit Atsın
             </button>
 
             <div className="ds-dropdown-sep" />
 
             <div className="ds-panel-label">
               <span>Kişisel Anahtarım</span>
-              <button
-                className="x-action-btn"
-                onClick={() => setShowPersonalKey((v) => !v)}
-              >
+              <button className="x-action-btn" onClick={() => setShowPersonalKey((v) => !v)}>
                 {showPersonalKey ? <EyeOff size={12} /> : <Eye size={12} />}
               </button>
             </div>
             <div className="ds-key-box">
-              {showPersonalKey
-                ? status?.personal_key_hex || "..."
-                : "••••••••••••••••••••••••••••"}
+              {showPersonalKey ? status?.personal_key_hex || "..." : "••••••••••••••••••••••••••••"}
             </div>
             <div className="ds-key-actions">
               <button
@@ -1083,12 +904,12 @@ export default function App() {
         </>
       )}
 
-      {/* 3. Ana İçerik Alanı */}
+      {/* 2. Ana İçerik Alanı */}
       <main className="x-main">
         <header className="x-header">
           <div className="x-header-title">
-            {mainView === "feed" && <span>Ana Akış — Sosyal Platform</span>}
-            {mainView === "group" && <span># {activeGroup?.name ?? "Grup"}</span>}
+            {mainView === "feed" && <span>Ana Akış — Özel Twit Gruplarım</span>}
+            {mainView === "group" && <span># {activeGroup?.name ?? "Twit Grubu"}</span>}
             {mainView === "dashboard" && <span>Yetkili & Admin Dashboard</span>}
             {mainView === "admin" && <span>Admin Paneli — Yetkiler & Denetim</span>}
             {mainView === "dm" && (
@@ -1104,31 +925,24 @@ export default function App() {
                 <button className="btn-secondary" onClick={() => setMainView("feed")}>
                   <ArrowLeft size={14} /> Akışa Dön
                 </button>
-                <span>{profileUser?.nickname ?? "Profil"} Kanalı</span>
+                <span>{profileUser?.nickname ?? "Profil"}</span>
               </div>
             )}
           </div>
 
           <div className="header-right">
             {mainView === "group" && activeGroup && (
-              <button
-                className="btn-secondary"
-                onClick={() => setGroupKeyOpen((v) => !v)}
-              >
-                <KeyRound size={13} /> Grup Anahtarı
+              <button className="btn-secondary" onClick={() => setGroupKeyOpen((v) => !v)}>
+                <KeyRound size={13} /> Grup Anahtarı & Davet
               </button>
             )}
             <div className="e2ee-badge">
               <ShieldCheck size={14} />
-              Iroh P2P • Anahtar Korumalı
+              Iroh P2P • Grup Anahtarı Korumalı
             </div>
 
             <div className="bell-wrapper">
-              <button
-                className="bell-btn"
-                onClick={() => setBellOpen((o) => !o)}
-                title="Bildirimler"
-              >
+              <button className="bell-btn" onClick={() => setBellOpen((o) => !o)} title="Bildirimler">
                 <Bell size={18} />
                 {unreadCount > 0 && <span className="bell-badge">{unreadCount}</span>}
               </button>
@@ -1142,14 +956,14 @@ export default function App() {
                     </button>
                   </div>
                   {notifications.length === 0 ? (
-                    <div style={{ fontSize: 12, color: "#64748b", padding: "10px 0" }}>
-                      Henüz yeni bildirim yok. Takip ettiğin kişiler paylaşım yaptığında burada görünür.
+                    <div style={{ fontSize: 12, color: "#71717a", padding: "10px 0" }}>
+                      Henüz yeni bildirim yok. Takip ettiğin kişiler gruba twit attığında burada görünür.
                     </div>
                   ) : (
                     notifications.map((n) => (
                       <div key={n.id} className={`notif-item ${n.read ? "" : "unread"}`}>
                         <div style={{ fontWeight: 600 }}>{n.actor_name}</div>
-                        <div style={{ color: "#cbd5e1", marginTop: 2 }}>{n.summary}</div>
+                        <div style={{ color: "#e4e4e7", marginTop: 2 }}>{n.summary}</div>
                         <div className="x-time" style={{ marginTop: 3 }}>{formatTime(n.timestamp)}</div>
                       </div>
                     ))
@@ -1190,7 +1004,7 @@ export default function App() {
                     onClick={async () => {
                       await invoke("rotate_group_key", { groupId: activeGroup.id });
                       await refreshGroups(activeGroup.id);
-                      notify("Anahtar yenilendi");
+                      notify("Grup anahtarı yenilendi");
                     }}
                     title="Anahtarı Yenile"
                   >
@@ -1202,21 +1016,15 @@ export default function App() {
           )}
         </header>
 
-        {/* GÖRÜNÜM 1: ANA AKIŞ */}
+        {/* GÖRÜNÜM 1: ANA AKIŞ (TÜM ÜYE OLUNAN TWİT GRUPLARI + TAKİPLEŞME) */}
         {mainView === "feed" && (
           <>
             <nav className="feed-tabs">
               <button
-                className={`feed-tab ${feedTab === "videos" ? "active" : ""}`}
-                onClick={() => setFeedTab("videos")}
-              >
-                <Video size={15} /> Videolar ({videos.length})
-              </button>
-              <button
                 className={`feed-tab ${feedTab === "posts" ? "active" : ""}`}
                 onClick={() => setFeedTab("posts")}
               >
-                <MessageSquare size={15} /> Postlar & Bildiriler ({postsAndBildiriler.length})
+                <MessageSquare size={15} /> Twit Akışı ({allPostsAndBildiriler.length})
               </button>
               <button
                 className={`feed-tab ${feedTab === "follows" ? "active" : ""}`}
@@ -1226,149 +1034,17 @@ export default function App() {
               </button>
             </nav>
 
-            {/* KISIM 1: VİDEOLAR (10sn Highlight + 100MB Parça Sistemi) */}
-            {feedTab === "videos" && (
-              <>
-                <section className="x-composer">
-                  <div className="btn-row" style={{ marginBottom: 8 }}>
-                    <input
-                      className="input-dark"
-                      placeholder="Video başlığı..."
-                      value={videoTitle}
-                      onChange={(e) => setVideoTitle(e.target.value)}
-                    />
-                    <input
-                      className="input-dark"
-                      placeholder="Video URL (.mp4 / .webm)..."
-                      value={videoUrl}
-                      onChange={(e) => setVideoUrl(e.target.value)}
-                    />
-                  </div>
-                  <div className="btn-row" style={{ marginBottom: 8 }}>
-                    <input
-                      className="input-dark"
-                      placeholder="Veya 100 MB parçalama için yerel video yolu (ör. C:\video.mp4)"
-                      value={localVideoPath}
-                      onChange={(e) => setLocalVideoPath(e.target.value)}
-                    />
-                    <input
-                      className="input-dark"
-                      style={{ width: 170 }}
-                      type="number"
-                      min={0}
-                      placeholder="10sn Highlight başlangıç (sn)"
-                      value={highlightStart}
-                      onChange={(e) => setHighlightStart(e.target.value)}
-                      title="Videodan seçilen 10 saniyelik highlight başlangıç saniyesi"
-                    />
-                  </div>
-                  <div className="composer-actions">
-                    <input
-                      className="input-dark"
-                      placeholder="Video açıklaması..."
-                      value={videoDesc}
-                      onChange={(e) => setVideoDesc(e.target.value)}
-                    />
-                    <button className="btn-primary" onClick={handlePublishVideo}>
-                      <Video size={14} /> Video Yayınla
-                    </button>
-                  </div>
-                </section>
-
-                <section className="x-feed">
-                  {videos.length === 0 ? (
-                    <div className="empty-state">
-                      <Video size={36} />
-                      <div>Henüz video yok. İlk videoyu sen paylaş!</div>
-                    </div>
-                  ) : (
-                    <div className="video-grid">
-                      {videos.map((v) => {
-                        const liked = status ? v.liked_by.includes(status.node_id) : false;
-                        const disliked = status ? v.disliked_by.includes(status.node_id) : false;
-                        const hs = v.highlight_start ?? 0;
-                        const he = v.highlight_end ?? hs + 10;
-                        const mediaSrc = v.video_url ? `${v.video_url}#t=${hs},${he}` : undefined;
-                        return (
-                          <article key={v.id} className="video-card">
-                            {mediaSrc ? (
-                              <video className="video-player" controls src={mediaSrc} />
-                            ) : (
-                              <div className="video-player" style={{ display: "flex", alignItems: "center", justifyContent: "center", color: "#94a3b8", flexDirection: "column", gap: 6 }}>
-                                <Video size={26} />
-                                <span style={{ fontSize: 12 }}>100 MB Parçalı P2P Video</span>
-                              </div>
-                            )}
-                            <div className="video-info">
-                              <div className="sidebar-title-row">
-                                <strong style={{ fontSize: 14 }}>{v.title || "Video"}</strong>
-                                <span className="highlight-pill">
-                                  <Sparkles size={11} /> {hs}s–{he}s Highlight
-                                </span>
-                              </div>
-                              <div className="x-post-meta">
-                                {renderAvatarWithHover(v.author_id, v.author_name, `vid-${v.id}`)}
-                                <span
-                                  className="x-author"
-                                  style={{ fontSize: 12, cursor: "pointer" }}
-                                  onClick={() => openUserProfile(v.author_id)}
-                                >
-                                  @{v.author_name}
-                                </span>
-                                <span className="x-time">{formatTime(v.timestamp)}</span>
-                              </div>
-                              {v.content && <div className="x-text" style={{ fontSize: 13 }}>{v.content}</div>}
-
-                              {v.video_manifest && (
-                                <div className="chunk-box">
-                                  <div>
-                                    <div><strong>{v.video_manifest.file_name}</strong></div>
-                                    <div className="x-time">
-                                      {formatMB(v.video_manifest.total_bytes)} • {v.video_manifest.chunk_count} parça (100 MB/parça)
-                                    </div>
-                                  </div>
-                                  <button className="btn-primary" onClick={() => handleDownloadVideo(v.id)}>
-                                    <Download size={12} /> İndir
-                                  </button>
-                                </div>
-                              )}
-
-                              <div className="x-post-actions">
-                                <button
-                                  className={`reaction-btn ${liked ? "liked" : ""}`}
-                                  onClick={() => handleReact(v.id, "like")}
-                                >
-                                  <ThumbsUp size={13} /> {v.liked_by.length}
-                                </button>
-                                <button
-                                  className={`reaction-btn ${disliked ? "disliked" : ""}`}
-                                  onClick={() => handleReact(v.id, "dislike")}
-                                >
-                                  <ThumbsDown size={13} /> {v.disliked_by.length}
-                                </button>
-                                {isPrivileged && (
-                                  <button className="btn-danger" onClick={() => handleDeleteFeed(v.id)}>
-                                    <Trash2 size={12} />
-                                  </button>
-                                )}
-                              </div>
-
-                              {renderComments(v.id)}
-                            </div>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-              </>
-            )}
-
-            {/* KISIM 2: POSTLAR & BİLDİRİLER (21st.dev comment-thread uyarlaması) */}
             {feedTab === "posts" && (
               <CommentThreadFeed
-                items={postsAndBildiriler}
-                allComments={feedItems.filter((i) => i.kind === "comment")}
+                heading="Tüm Gruplarımdaki Twitler"
+                items={allPostsAndBildiriler}
+                allComments={allComments}
+                groupNames={groupNamesMap}
+                showGroupBadge={true}
+                groupsForComposer={groups.map((g) => ({ id: g.id, name: g.name }))}
+                selectedComposerGroupId={composerGroupId || groups[0]?.id || ""}
+                onSelectComposerGroup={setComposerGroupId}
+                onOpenGroupModal={() => setModalOpen(true)}
                 currentUserId={status?.node_id}
                 currentUserName={status?.nickname ?? "Kullanıcı"}
                 currentUserAvatar={me?.avatar_url}
@@ -1383,25 +1059,8 @@ export default function App() {
                 onChangeContent={setPostContent}
                 onChangeImageUrl={setPostImageUrl}
                 onPickImageFile={(file) => handleImageFile(file, setPostImageUrl)}
-                onPublish={handlePublishPost}
-                onAddComment={async (parentId, text) => {
-                  try {
-                    await invoke<FeedItem>("publish_feed_item", {
-                      kind: "comment",
-                      title: null,
-                      content: text,
-                      videoUrl: null,
-                      imageUrl: null,
-                      localVideoPath: null,
-                      highlightStart: null,
-                      highlightEnd: null,
-                      replyTo: parentId,
-                    });
-                    await loadAllSocial();
-                  } catch (e) {
-                    notify(String(e));
-                  }
-                }}
+                onPublish={() => handlePublishToGroup(composerGroupId || groups[0]?.id || "")}
+                onAddComment={handleAddComment}
                 onReact={handleReact}
                 onDelete={handleDeleteFeed}
                 onOpenProfile={openUserProfile}
@@ -1410,7 +1069,6 @@ export default function App() {
               />
             )}
 
-            {/* KISIM 3: TAKİPLEŞME */}
             {feedTab === "follows" && (
               <section className="x-feed">
                 <div className="user-grid">
@@ -1471,7 +1129,37 @@ export default function App() {
           </>
         )}
 
-        {/* GÖRÜNÜM: ÖZEL BİREBİR DM (+ 100MB Parçalı Video Teklifi) */}
+        {/* GÖRÜNÜM 2: ÖZEL TWİT GRUBU AKIŞI (SADECE BU GRUBUN ÜYELERİ GÖRÜR) */}
+        {mainView === "group" && activeGroup && (
+          <CommentThreadFeed
+            heading={`# ${activeGroup.name}`}
+            items={activeGroupPosts}
+            allComments={activeGroupComments}
+            currentUserId={status?.node_id}
+            currentUserName={status?.nickname ?? "Kullanıcı"}
+            currentUserAvatar={me?.avatar_url}
+            canComment={canComment}
+            isPrivileged={isPrivileged}
+            postKind={postKind}
+            postTitle={postTitle}
+            postContent={postContent}
+            postImageUrl={postImageUrl}
+            onChangeKind={setPostKind}
+            onChangeTitle={setPostTitle}
+            onChangeContent={setPostContent}
+            onChangeImageUrl={setPostImageUrl}
+            onPickImageFile={(file) => handleImageFile(file, setPostImageUrl)}
+            onPublish={() => handlePublishToGroup(activeGroup.id)}
+            onAddComment={handleAddComment}
+            onReact={handleReact}
+            onDelete={handleDeleteFeed}
+            onOpenProfile={openUserProfile}
+            renderAvatar={renderAvatarWithHover}
+            formatTime={formatTime}
+          />
+        )}
+
+        {/* GÖRÜNÜM 3: ÖZEL BİREBİR DM */}
         {mainView === "dm" && (
           <>
             <div className="dm-peer-bar">
@@ -1495,82 +1183,57 @@ export default function App() {
               </button>
             </div>
             {dmPeerId && (
-            <>
-            <section className="x-composer">
-              <textarea
-                className="composer-textarea"
-                placeholder={`@${dmPeerUser?.nickname ?? "Kullanıcı"} kişisine şifreli özel mesaj yaz...`}
-                value={dmComposer}
-                onChange={(e) => setDmComposer(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    handleSendDm();
-                  }
-                }}
-              />
-              <div className="composer-actions">
-                <input
-                  className="input-dark"
-                  placeholder="İsteğe bağlı video dosya yolu (100 MB parçalarla gönderilir, alıcı isterse indirir)"
-                  value={dmVideoPath}
-                  onChange={(e) => setDmVideoPath(e.target.value)}
-                />
-                <button className="btn-primary" onClick={handleSendDm}>
-                  <Send size={14} /> Gönder
-                </button>
-              </div>
-            </section>
+              <>
+                <section className="x-composer">
+                  <textarea
+                    className="composer-textarea"
+                    placeholder={`@${dmPeerUser?.nickname ?? "Kullanıcı"} kişisine şifreli özel mesaj yaz...`}
+                    value={dmComposer}
+                    onChange={(e) => setDmComposer(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        handleSendDm();
+                      }
+                    }}
+                  />
+                  <div className="composer-actions">
+                    <span className="x-time">Enter: Gönder • Uçtan uca şifreli</span>
+                    <button className="btn-primary" onClick={handleSendDm}>
+                      <Send size={14} /> Gönder
+                    </button>
+                  </div>
+                </section>
 
-            <section className="x-feed">
-              {dmMessages.length === 0 ? (
-                <div className="empty-state">
-                  <Mail size={34} />
-                  <div>Henüz özel mesaj yok. İlk şifreli DM'i gönder!</div>
-                </div>
-              ) : (
-                [...dmMessages].reverse().map((m) => (
-                  <article key={m.id} className="x-post">
-                    <div className={`x-avatar ${m.is_mine ? "mine" : ""}`}>
-                      {m.sender_name.slice(0, 1).toUpperCase()}
+                <section className="x-feed">
+                  {dmMessages.length === 0 ? (
+                    <div className="empty-state">
+                      <Mail size={34} />
+                      <div>Henüz özel mesaj yok. İlk şifreli DM'i gönder!</div>
                     </div>
-                    <div className="x-post-body">
-                      <div className="x-post-meta">
-                        <span className="x-author">{m.sender_name}</span>
-                        <span className="x-time">• {formatTime(m.timestamp)}</span>
-                      </div>
-                      {m.content && <div className="x-text">{m.content}</div>}
-                      {m.attachment && (
-                        <div className="chunk-box">
-                          <div>
-                            <strong>{m.attachment.file_name}</strong>
-                            <div className="x-time">
-                              {formatMB(m.attachment.total_bytes)} • {m.attachment.chunk_count} parça (100 MB/parça)
-                            </div>
-                          </div>
-                          {m.attachment.local_path ? (
-                            <span className="e2ee-badge">İndirildi</span>
-                          ) : (
-                            <button
-                              className="btn-primary"
-                              onClick={() => handleDownloadDmAttachment(dmPeerId, m.id)}
-                            >
-                              <Download size={12} /> İndir
-                            </button>
-                          )}
+                  ) : (
+                    [...dmMessages].reverse().map((m) => (
+                      <article key={m.id} className="x-post">
+                        <div className={`x-avatar ${m.is_mine ? "mine" : ""}`}>
+                          {m.sender_name.slice(0, 1).toUpperCase()}
                         </div>
-                      )}
-                    </div>
-                  </article>
-                ))
-              )}
-            </section>
-            </>
+                        <div className="x-post-body">
+                          <div className="x-post-meta">
+                            <span className="x-author">{m.sender_name}</span>
+                            <span className="x-time">• {formatTime(m.timestamp)}</span>
+                          </div>
+                          <div className="x-text">{m.content}</div>
+                        </div>
+                      </article>
+                    ))
+                  )}
+                </section>
+              </>
             )}
           </>
         )}
 
-        {/* GÖRÜNÜM: YOUTUBE TARZI KULLANICI PROFİL SAYFASI */}
+        {/* GÖRÜNÜM 4: PROFİL SAYFASI (SADECE PROFİLDE SABİTLEME) */}
         {mainView === "profile" && profileUser && (
           <div className="yt-profile-page">
             <div className="yt-banner-wrap">
@@ -1595,15 +1258,14 @@ export default function App() {
                   </div>
                   <div className="x-handle">@{profileUser.handle || profileUser.node_id}</div>
                   {profileUser.bio && (
-                    <div style={{ marginTop: 6, fontSize: 13.5, color: "#e2e8f0", maxWidth: 560 }}>
+                    <div style={{ marginTop: 6, fontSize: 13.5, color: "#e4e4e7", maxWidth: 560 }}>
                       {profileUser.bio}
                     </div>
                   )}
                   <div className="yt-stats-bar">
                     <span><strong>{profileUser.followers.length}</strong> Takipçi</span>
                     <span><strong>{profileUser.following.length}</strong> Takip</span>
-                    <span><strong>{profilePosts.length}</strong> Post</span>
-                    <span><strong>{profileVideos.length}</strong> Video</span>
+                    <span><strong>{profilePosts.length}</strong> Twit</span>
                   </div>
                 </div>
               </div>
@@ -1628,33 +1290,18 @@ export default function App() {
             </div>
 
             <section className="x-feed">
-              {profileVideos.length > 0 && (
-                <>
-                  <h3 style={{ margin: "4px 0 8px 0" }}>Videolar ({profileVideos.length})</h3>
-                  <div className="video-grid">
-                    {profileVideos.map((v) => (
-                      <article key={v.id} className="video-card">
-                        {v.video_url && <video className="video-player" controls src={v.video_url} />}
-                        <div className="video-info">
-                          <strong>{v.title || "Video"}</strong>
-                          <div className="x-time">{formatTime(v.timestamp)}</div>
-                          {v.content && <div className="x-text" style={{ fontSize: 13 }}>{v.content}</div>}
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                </>
-              )}
-
-              <h3 style={{ margin: "12px 0 8px 0" }}>Postlar & Bildiriler ({profilePosts.length})</h3>
+              <h3 style={{ margin: "6px 0 8px 0" }}>Twitler & Bildiriler ({profilePosts.length})</h3>
               {profilePosts.length === 0 ? (
-                <div style={{ color: "#64748b", fontSize: 13 }}>Bu kullanıcının henüz postu yok.</div>
+                <div style={{ color: "#71717a", fontSize: 13 }}>Bu kullanıcının henüz twiti yok.</div>
               ) : (
                 profilePosts.map((item) => (
                   <article key={item.id} className={`x-post ${item.kind === "bildiri" ? "bildiri" : ""}`}>
                     <div className="x-post-body">
                       <div className="x-post-meta">
                         <strong>{item.author_name}</strong>
+                        {item.group_id && groupNamesMap[item.group_id] && (
+                          <span className="pin-badge">#{groupNamesMap[item.group_id]}</span>
+                        )}
                         {item.kind === "bildiri" && <span className="bildiri-tag">BİLDİRİ</span>}
                         {item.pinned && (
                           <span className="pin-badge">
@@ -1683,73 +1330,17 @@ export default function App() {
           </div>
         )}
 
-        {/* GÖRÜNÜM 2: ŞİFRELİ GRUP SOHBETİ */}
-        {mainView === "group" && activeGroup && (
-          <>
-            <section className="x-composer">
-              {groupReplyTo && (
-                <div className="reply-banner">
-                  <span>@{groupReplyTo.sender_name}: {groupReplyTo.content.slice(0, 45)}</span>
-                  <button className="x-action-btn" onClick={() => setGroupReplyTo(null)}>
-                    <X size={14} />
-                  </button>
-                </div>
-              )}
-              <textarea
-                className="composer-textarea"
-                placeholder={`#${activeGroup.name} grubuna şifreli mesaj yaz...`}
-                value={groupComposer}
-                onChange={(e) => setGroupComposer(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    handleSendGroupMessage();
-                  }
-                }}
-              />
-              <div className="composer-actions">
-                <span className="x-time">{activeGroup.peers.length} eş bağlı</span>
-                <button className="btn-primary" onClick={handleSendGroupMessage}>
-                  <Send size={14} /> Gönder
-                </button>
-              </div>
-            </section>
-
-            <section className="x-feed">
-              {[...groupMessages].reverse().map((m) => (
-                <article key={m.id} className="x-post">
-                  <div className={`x-avatar ${m.is_mine ? "mine" : ""}`}>
-                    {m.sender_name.slice(0, 1).toUpperCase()}
-                  </div>
-                  <div className="x-post-body">
-                    <div className="x-post-meta">
-                      <span className="x-author">{m.sender_name}</span>
-                      <span className="x-time">• {formatTime(m.timestamp)}</span>
-                    </div>
-                    <div className="x-text">{m.content}</div>
-                    <div className="x-post-actions">
-                      <button className="x-action-btn" onClick={() => setGroupReplyTo(m)}>
-                        <MessageSquareReply size={13} /> Yanıtla
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </section>
-          </>
-        )}
-
-        {/* GÖRÜNÜM 3: ADMIN & AUTHORIZED DASHBOARD */}
+        {/* GÖRÜNÜM 5: ADMIN & AUTHORIZED DASHBOARD */}
         {mainView === "dashboard" && isPrivileged && (
           <section className="x-feed">
             <div className="stats-grid">
               <div className="stat-card">
                 <span className="stat-value">{stats?.total_posts ?? 0}</span>
-                <span className="stat-label">Toplam Post</span>
+                <span className="stat-label">Toplam Twit</span>
               </div>
               <div className="stat-card">
-                <span className="stat-value">{stats?.total_videos ?? 0}</span>
-                <span className="stat-label">Toplam Video</span>
+                <span className="stat-value">{stats?.total_comments ?? 0}</span>
+                <span className="stat-label">Toplam Yanıt</span>
               </div>
               <div className="stat-card">
                 <span className="stat-value">{stats?.total_bildiri ?? 0}</span>
@@ -1761,7 +1352,7 @@ export default function App() {
               </div>
               <div className="stat-card">
                 <span className="stat-value">{stats?.total_groups ?? 0}</span>
-                <span className="stat-label">Şifreli Grup</span>
+                <span className="stat-label">Twit Grubu</span>
               </div>
               <div className="stat-card">
                 <span className="stat-value">{stats?.total_audit_events ?? 0}</span>
@@ -1774,7 +1365,7 @@ export default function App() {
               {auditLogs.slice(0, 15).map((log) => (
                 <div key={log.id} className="audit-row">
                   <div>
-                    <strong>@{log.actor_name}</strong> • <span style={{ color: "#93c5fd" }}>{log.action}</span> — {log.details}
+                    <strong>@{log.actor_name}</strong> • <span style={{ color: "#d4d4d8" }}>{log.action}</span> — {log.details}
                   </div>
                   <span className="x-time">{formatTime(log.timestamp)}</span>
                 </div>
@@ -1783,20 +1374,18 @@ export default function App() {
           </section>
         )}
 
-        {/* GÖRÜNÜM 4: ADMIN PANELİ */}
+        {/* GÖRÜNÜM 6: ADMIN PANELİ */}
         {mainView === "admin" && isAdmin && (
           <section className="x-feed">
             <div className="card-box">
               <div className="card-label">Kullanıcı Yetkileri (Kimde Hangi Yetki Var / Yetki Ver)</div>
               {users.map((u) => (
-                <div key={u.node_id} className="card-box" style={{ background: "#12151f" }}>
+                <div key={u.node_id} className="card-box" style={{ background: "#0d0d10" }}>
                   <div className="sidebar-title-row">
                     <div>
                       <strong>@{u.nickname}</strong>{" "}
                       <span className="mono-small">({u.node_id.slice(0, 12)}...)</span>
-                      {u.granted_by && (
-                        <div className="x-time">Yetkiyi veren: {u.granted_by}</div>
-                      )}
+                      {u.granted_by && <div className="x-time">Yetkiyi veren: {u.granted_by}</div>}
                     </div>
                     <div className="btn-row">
                       {(["member", "authorized", "admin"] as const).map((r) => {
@@ -1980,12 +1569,12 @@ export default function App() {
         </div>
       )}
 
-      {/* Grup Kur / Katıl Modalı */}
+      {/* Twit Grubu Kur / Katıl Modalı */}
       {modalOpen && (
         <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="sidebar-title-row">
-              <strong>{modalTab === "create" ? "Yeni Şifreli Grup Kur" : "Davet Bileti ile Katıl"}</strong>
+              <strong>{modalTab === "create" ? "Yeni Özel Twit Grubu Kur" : "Davet Bileti ile Gruba Katıl"}</strong>
               <button className="x-action-btn" onClick={() => setModalOpen(false)}>
                 <X size={16} />
               </button>
@@ -2003,19 +1592,22 @@ export default function App() {
                 style={{ flex: 1 }}
                 onClick={() => setModalTab("join")}
               >
-                Bilet / Anahtar Gir
+                Davet Bileti Gir
               </button>
             </div>
             {modalTab === "create" ? (
               <>
                 <input
                   className="input-dark"
-                  placeholder="Grup adı..."
+                  placeholder="Arkadaş grubu adı (ör. Bizim Tayfa)..."
                   value={newGroupName}
                   onChange={(e) => setNewGroupName(e.target.value)}
                 />
+                <div style={{ fontSize: 12, color: "#71717a" }}>
+                  Bu grupta atılan twitler yalnızca davet biletini alan arkadaşların tarafından görülebilir.
+                </div>
                 <button className="btn-primary" onClick={handleCreateGroup}>
-                  Grubu Oluştur
+                  Twit Grubunu Oluştur
                 </button>
               </>
             ) : (
@@ -2023,7 +1615,7 @@ export default function App() {
                 <textarea
                   className="input-dark"
                   rows={4}
-                  placeholder="krd1:... davet biletini yapıştır"
+                  placeholder="Tanıdığından aldığın krd1:... davet biletini yapıştır"
                   value={ticketInput}
                   onChange={(e) => setTicketInput(e.target.value)}
                 />

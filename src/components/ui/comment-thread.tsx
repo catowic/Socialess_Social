@@ -16,7 +16,8 @@ import {
 
 export interface ThreadPostItem {
   id: string;
-  kind: "video" | "post" | "bildiri" | "comment";
+  group_id: string;
+  kind: "post" | "bildiri" | "comment";
   author_id: string;
   author_name: string;
   author_role: string;
@@ -31,8 +32,15 @@ export interface ThreadPostItem {
 }
 
 export interface CommentThreadFeedProps {
+  heading?: string;
   items: ThreadPostItem[];
   allComments: ThreadPostItem[];
+  groupNames?: Record<string, string>;
+  showGroupBadge?: boolean;
+  groupsForComposer?: { id: string; name: string }[];
+  selectedComposerGroupId?: string;
+  onSelectComposerGroup?: (groupId: string) => void;
+  onOpenGroupModal?: () => void;
   currentUserId?: string;
   currentUserName: string;
   currentUserAvatar?: string;
@@ -48,7 +56,7 @@ export interface CommentThreadFeedProps {
   onChangeImageUrl: (val: string) => void;
   onPickImageFile: (file: File | undefined) => void;
   onPublish: () => void;
-  onAddComment: (parentId: string, text: string) => Promise<void>;
+  onAddComment: (parentId: string, groupId: string, text: string) => Promise<void>;
   onReact: (itemId: string, reaction: "like" | "dislike") => void;
   onDelete: (itemId: string) => void;
   onOpenProfile: (nodeId: string) => void;
@@ -171,10 +179,10 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
     });
   };
 
-  const submitReply = async (parentId: string) => {
+  const submitReply = async (parentId: string, groupId: string) => {
     const trimmed = replyDraft.trim();
     if (!trimmed) return;
-    await props.onAddComment(parentId, trimmed);
+    await props.onAddComment(parentId, groupId, trimmed);
     setReplyDraft("");
     setReplyingTo(null);
   };
@@ -198,9 +206,9 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
               </div>
             )}
             <div>
-              <h3 className="ct-title">Postlar & Bildiriler</h3>
+              <h3 className="ct-title">{props.heading || "Grup Twit Akışı"}</h3>
               <p className="ct-subtitle">
-                {props.items.length} gönderi · {props.allComments.length} yorum · {participants.length} katılımcı
+                {props.items.length} twit · {props.allComments.length} yanıt · {participants.length} katılımcı · Yalnızca grup üyeleri görebilir
               </p>
             </div>
           </div>
@@ -246,6 +254,18 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
         </div>
 
         {/* Zengin Metin Composer */}
+        {props.groupsForComposer && props.groupsForComposer.length === 0 ? (
+          <div className="ct-empty">
+            <MessageSquare size={22} />
+            <strong>Henüz bir twit grubuna üye değilsin</strong>
+            <span>Arkadaş grubunla gizli twit paylaşmak için soldaki + butonundan grup kur veya davet biletiyle katıl.</span>
+            {props.onOpenGroupModal && (
+              <button className="btn-primary" style={{ marginTop: 6 }} onClick={props.onOpenGroupModal}>
+                Grup Kur veya Katıl
+              </button>
+            )}
+          </div>
+        ) : (
         <div className="ct-composer-card">
           <div className="ct-kind-row">
             <button
@@ -253,7 +273,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
               className={`ct-kind-btn ${props.postKind === "post" ? "active" : ""}`}
               onClick={() => props.onChangeKind("post")}
             >
-              <MessageSquare size={13} /> Post
+              <MessageSquare size={13} /> Twit
             </button>
             <button
               type="button"
@@ -262,6 +282,20 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
             >
               <Megaphone size={13} /> Bildiri
             </button>
+            {props.groupsForComposer && props.groupsForComposer.length > 0 && props.onSelectComposerGroup && (
+              <select
+                className="input-dark"
+                style={{ width: "auto", maxWidth: 190 }}
+                value={props.selectedComposerGroupId || ""}
+                onChange={(e) => props.onSelectComposerGroup?.(e.target.value)}
+              >
+                {props.groupsForComposer.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    # {g.name}
+                  </option>
+                ))}
+              </select>
+            )}
             {props.postKind === "bildiri" && (
               <input
                 className="input-dark"
@@ -330,11 +364,12 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                 disabled={!props.postContent.trim() && !props.postImageUrl.trim()}
                 onClick={props.onPublish}
               >
-                <Send size={13} /> {props.postKind === "bildiri" ? "Bildiri Yayınla" : "Paylaş"}
+                <Send size={13} /> {props.postKind === "bildiri" ? "Bildiri Yayınla" : "Twitle"}
               </button>
             </div>
           </div>
         </div>
+        )}
 
         {/* Gönderi Listesi */}
         {visibleItems.length === 0 ? (
@@ -369,6 +404,9 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                           {item.author_name}
                         </span>
                         <span className={`role-tag ${item.author_role}`}>{item.author_role}</span>
+                        {props.showGroupBadge && item.group_id && props.groupNames?.[item.group_id] && (
+                          <span className="pin-badge">#{props.groupNames[item.group_id]}</span>
+                        )}
                         {item.kind === "bildiri" && <span className="bildiri-tag">BİLDİRİ</span>}
                         <span className="ct-time">{props.formatTime(item.timestamp)}</span>
                       </div>
@@ -455,7 +493,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                                 onKeyDown={(e) => {
                                   if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                                     e.preventDefault();
-                                    submitReply(item.id);
+                                    submitReply(item.id, item.group_id);
                                   }
                                   if (e.key === "Escape") {
                                     setReplyingTo(null);
@@ -478,7 +516,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                                   type="button"
                                   className="ct-submit-btn"
                                   disabled={!replyDraft.trim()}
-                                  onClick={() => submitReply(item.id)}
+                                  onClick={() => submitReply(item.id, item.group_id)}
                                 >
                                   <Send size={12} /> Yanıtla
                                 </button>

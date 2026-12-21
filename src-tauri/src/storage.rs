@@ -2,14 +2,12 @@ use anyhow::{anyhow, Context, Result};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::fs::{self, OpenOptions};
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
 use uuid::Uuid;
 
 use crate::crypto;
-
-pub const CHUNK_SIZE_100MB: usize = 100 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Identity {
@@ -63,38 +61,20 @@ pub struct ChatMessage {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VideoManifest {
-    pub media_id: String,
-    pub file_name: String,
-    pub total_bytes: u64,
-    pub chunk_count: usize,
-    pub chunk_size: usize,
-    #[serde(default)]
-    pub downloaded_chunks: Vec<usize>,
-    pub local_path: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FeedItem {
     pub id: String,
-    pub kind: String, // "video" | "post" | "bildiri" | "comment"
+    #[serde(default)]
+    pub group_id: String,
+    pub kind: String, // "post" | "bildiri" | "comment"
     pub author_id: String,
     pub author_name: String,
     pub author_role: String,
     pub title: Option<String>,
     pub content: String,
     #[serde(default)]
-    pub video_url: Option<String>,
-    #[serde(default)]
     pub image_url: Option<String>,
     #[serde(default)]
     pub pinned: bool,
-    #[serde(default)]
-    pub highlight_start: Option<u32>,
-    #[serde(default)]
-    pub highlight_end: Option<u32>,
-    #[serde(default)]
-    pub video_manifest: Option<VideoManifest>,
     pub timestamp: String,
     pub reply_to: Option<String>,
     #[serde(default)]
@@ -112,8 +92,6 @@ pub struct DirectMessage {
     pub content: String,
     pub timestamp: String,
     pub is_mine: bool,
-    #[serde(default)]
-    pub attachment: Option<VideoManifest>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -161,7 +139,7 @@ pub struct AuditEntry {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DashboardStats {
     pub total_posts: usize,
-    pub total_videos: usize,
+    pub total_comments: usize,
     pub total_bildiri: usize,
     pub total_users: usize,
     pub total_groups: usize,
@@ -185,7 +163,6 @@ impl Depo {
         let root = base.join("depo");
         fs::create_dir_all(root.join("chats"))?;
         fs::create_dir_all(root.join("dms"))?;
-        fs::create_dir_all(root.join("media"))?;
 
         let mut depo = Self {
             root,
@@ -283,7 +260,7 @@ impl Depo {
             permissions: default_permissions_for_role("authorized"),
             followers: Vec::new(),
             following: Vec::new(),
-            bio: "Otomatik Authorized Test Botu • DM ve Akış testleri için hazır.".to_string(),
+            bio: "Otomatik Authorized Test Botu • Grup twitleri ve DM testleri için hazır.".to_string(),
             avatar_url: String::new(),
             banner_url: String::new(),
             granted_by: Some("Sistem".into()),
@@ -298,7 +275,6 @@ impl Depo {
         let mut id = self.load_or_create_identity()?;
         id.secret_key_hex = crypto::generate_random_hex_key();
         self.save_identity(&id)?;
-        // Eski NodeId kaydını temizle ki yeniden başlatınca çift hesap oluşmasın
         if let Ok(mut users) = self.load_users() {
             users.retain(|u| u.node_id != my_id);
             let _ = self.save_users(&users);
@@ -511,75 +487,6 @@ impl Depo {
         Ok(())
     }
 
-    /// 100 MB parçalara bölerek depo/media/<media_id>/ altına kaydeder
-    pub fn split_file_into_100mb_chunks(&self, source_path: &str) -> Result<VideoManifest> {
-        let src = Path::new(source_path.trim());
-        if !src.exists() {
-            return Err(anyhow!("Video dosyası bulunamadı: {}", source_path));
-        }
-        let file_name = src
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("video.mp4")
-            .to_string();
-        let meta = fs::metadata(src)?;
-        let total_bytes = meta.len();
-
-        let media_id = Uuid::new_v4().to_string();
-        let media_dir = self.root.join("media").join(&media_id);
-        fs::create_dir_all(&media_dir)?;
-
-        let mut reader = File::open(src)?;
-        let mut buffer = vec![0u8; CHUNK_SIZE_100MB];
-        let mut chunk_idx = 0usize;
-        let mut downloaded_chunks = Vec::new();
-
-        loop {
-            let n = read_up_to(&mut reader, &mut buffer)?;
-            if n == 0 {
-                break;
-            }
-            let chunk_path = media_dir.join(format!("part_{chunk_idx}.bin"));
-            fs::write(chunk_path, &buffer[..n])?;
-            downloaded_chunks.push(chunk_idx);
-            chunk_idx += 1;
-        }
-
-        if chunk_idx == 0 {
-            let chunk_path = media_dir.join("part_0.bin");
-            fs::write(chunk_path, [])?;
-            downloaded_chunks.push(0);
-            chunk_idx = 1;
-        }
-
-        Ok(VideoManifest {
-            media_id,
-            file_name,
-            total_bytes,
-            chunk_count: chunk_idx,
-            chunk_size: CHUNK_SIZE_100MB,
-            downloaded_chunks,
-            local_path: Some(src.display().to_string()),
-        })
-    }
-
-    pub fn mark_video_downloaded(&self, item_id: &str) -> Result<FeedItem> {
-        let mut items = self.load_feed()?;
-        let item = items
-            .iter_mut()
-            .find(|i| i.id == item_id)
-            .ok_or_else(|| anyhow!("Video bulunamadı"))?;
-        if let Some(m) = item.video_manifest.as_mut() {
-            m.downloaded_chunks = (0..m.chunk_count).collect();
-            let out_dir = self.root.join("media").join(&m.media_id);
-            fs::create_dir_all(&out_dir)?;
-            m.local_path = Some(out_dir.join(&m.file_name).display().to_string());
-        }
-        let updated = item.clone();
-        self.rewrite_feed(&items)?;
-        Ok(updated)
-    }
-
     pub fn append_dm(&mut self, msg: &DirectMessage) -> Result<bool> {
         if !self.seen_ids.insert(msg.id.clone()) {
             return Ok(false);
@@ -604,27 +511,6 @@ impl Depo {
             }
         }
         Ok(out)
-    }
-
-    pub fn mark_dm_attachment_downloaded(&self, peer_id: &str, msg_id: &str) -> Result<DirectMessage> {
-        let mut dms = self.load_dms(peer_id)?;
-        let dm = dms
-            .iter_mut()
-            .find(|m| m.id == msg_id)
-            .ok_or_else(|| anyhow!("DM bulunamadı"))?;
-        if let Some(att) = dm.attachment.as_mut() {
-            att.downloaded_chunks = (0..att.chunk_count).collect();
-            let out_dir = self.root.join("media").join(&att.media_id);
-            fs::create_dir_all(&out_dir)?;
-            att.local_path = Some(out_dir.join(&att.file_name).display().to_string());
-        }
-        let updated = dm.clone();
-        let path = self.root.join("dms").join(format!("{peer_id}.jsonl"));
-        let mut file = fs::File::create(path)?;
-        for m in &dms {
-            writeln!(file, "{}", serde_json::to_string(m)?)?;
-        }
-        Ok(updated)
     }
 
     pub fn toggle_follow(&self, my_id: &str, target_id: &str) -> Result<bool> {
@@ -684,7 +570,9 @@ impl Depo {
         let mut out = Vec::new();
         for line in reader.lines().map_while(Result::ok) {
             if let Ok(item) = serde_json::from_str::<FeedItem>(&line) {
-                out.push(item);
+                if item.kind != "video" {
+                    out.push(item);
+                }
             }
         }
         Ok(out)
@@ -770,7 +658,7 @@ impl Depo {
     pub fn dashboard_stats(&self) -> Result<DashboardStats> {
         let feed = self.load_feed()?;
         let total_posts = feed.iter().filter(|i| i.kind == "post").count();
-        let total_videos = feed.iter().filter(|i| i.kind == "video").count();
+        let total_comments = feed.iter().filter(|i| i.kind == "comment").count();
         let total_bildiri = feed.iter().filter(|i| i.kind == "bildiri").count();
         let total_users = self.load_users()?.len();
         let total_groups = self.load_groups()?.len();
@@ -779,7 +667,7 @@ impl Depo {
 
         Ok(DashboardStats {
             total_posts,
-            total_videos,
+            total_comments,
             total_bildiri,
             total_users,
             total_groups,
@@ -915,23 +803,10 @@ impl Depo {
     }
 }
 
-fn read_up_to(reader: &mut File, buf: &mut [u8]) -> Result<usize> {
-    let mut total = 0;
-    while total < buf.len() {
-        let n = reader.read(&mut buf[total..])?;
-        if n == 0 {
-            break;
-        }
-        total += n;
-    }
-    Ok(total)
-}
-
 pub fn default_permissions_for_role(role: &str) -> Vec<String> {
     match role {
         "admin" => vec![
             "post".into(),
-            "video".into(),
             "bildiri".into(),
             "comment".into(),
             "react".into(),
@@ -941,13 +816,12 @@ pub fn default_permissions_for_role(role: &str) -> Vec<String> {
         ],
         "authorized" => vec![
             "post".into(),
-            "video".into(),
             "bildiri".into(),
             "comment".into(),
             "react".into(),
             "moderate".into(),
             "view_dashboard".into(),
         ],
-        _ => vec!["post".into(), "video".into()],
+        _ => vec!["post".into()],
     }
 }
