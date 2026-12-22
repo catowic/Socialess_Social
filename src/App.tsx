@@ -843,8 +843,8 @@ export default function App() {
       try {
         await startMicCaptureForGroup(voiceState.active_group_id);
         setMicBlockedByOs(false);
-      } catch {
-        notify("Windows mikrofon izni hâlâ kapalı. 'Mikrofon İzni' butonundan masaüstü uygulamalarına izin ver.");
+      } catch (e) {
+        notify(`Mikrofon açılamadı: ${String(e)} (Windows iznini açtıysan uygulamayı kapatıp tekrar aç)`);
         return;
       }
     }
