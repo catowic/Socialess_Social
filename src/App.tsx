@@ -279,6 +279,7 @@ export default function App() {
   const [voiceLoopback, setVoiceLoopback] = useState(false);
   const voiceLoopbackRef = useRef(false);
   voiceLoopbackRef.current = voiceLoopback;
+  const [micBlockedByOs, setMicBlockedByOs] = useState(false);
   const [speakingPeers, setSpeakingPeers] = useState<Record<string, number>>({});
   const myNodeIdRef = useRef<string>("");
   myNodeIdRef.current = status?.node_id ?? "";
@@ -769,26 +770,53 @@ export default function App() {
     });
   };
 
-  const handleJoinVoice = async (groupId: string) => {
-    try {
-      if (!voiceEngineRef.current) voiceEngineRef.current = new VoiceEngine();
-      await voiceEngineRef.current.startCapture((pcmB64, speaking) => {
-        if (speaking && !voiceStateRef.current.muted) {
-          const myId = myNodeIdRef.current;
-          if (myId) {
-            setSpeakingPeers((prev) => ({ ...prev, [myId]: Date.now() }));
-          }
-          if (pcmB64) {
-            invoke("send_voice_frame", { groupId, pcmB64 }).catch(() => {});
-            if (voiceLoopbackRef.current && !voiceStateRef.current.deafened) {
-              voiceEngineRef.current?.playRemotePcm("self-loopback", pcmB64);
-            }
+  const startMicCaptureForGroup = async (groupId: string) => {
+    if (!voiceEngineRef.current) voiceEngineRef.current = new VoiceEngine();
+    await voiceEngineRef.current.startCapture((pcmB64, speaking) => {
+      if (speaking && !voiceStateRef.current.muted) {
+        const myId = myNodeIdRef.current;
+        if (myId) {
+          setSpeakingPeers((prev) => ({ ...prev, [myId]: Date.now() }));
+        }
+        if (pcmB64) {
+          invoke("send_voice_frame", { groupId, pcmB64 }).catch(() => {});
+          if (voiceLoopbackRef.current && !voiceStateRef.current.deafened) {
+            voiceEngineRef.current?.playRemotePcm("self-loopback", pcmB64);
           }
         }
-      });
+      }
+    });
+  };
+
+  const handleJoinVoice = async (groupId: string) => {
+    let micOk = true;
+    try {
+      await startMicCaptureForGroup(groupId);
+      setMicBlockedByOs(false);
+    } catch (e) {
+      micOk = false;
+      voiceEngineRef.current?.stopCapture();
+      setMicBlockedByOs(true);
+      const errText = String(e);
+      if (errText.includes("Permission denied") || errText.includes("NotAllowedError")) {
+        notify("Windows mikrofon izni kapalı — dinleme modunda katıldın. Sağdan 'Mikrofon İzni' butonuna tıkla.");
+      } else {
+        notify(`Mikrofon açılamadı (${errText}) — dinleme modunda katıldın.`);
+      }
+    }
+
+    try {
       const snap = await invoke<VoiceSnapshot>("join_voice_channel", { groupId });
-      setVoiceState(snap);
-      notify("Sesli odaya bağlandın (Uçtan uca şifreli P2P)");
+      if (!micOk) {
+        const mutedSnap = await invoke<VoiceSnapshot>("set_voice_mute_deafen", {
+          muted: true,
+          deafened: false,
+        });
+        setVoiceState(mutedSnap);
+      } else {
+        setVoiceState(snap);
+        notify("Sesli odaya bağlandın (Uçtan uca şifreli P2P)");
+      }
     } catch (e) {
       voiceEngineRef.current?.stopCapture();
       notify(`Sesli oda hatası: ${String(e)}`);
@@ -800,6 +828,7 @@ export default function App() {
       voiceEngineRef.current?.stopCapture();
       voiceEngineRef.current?.closePlayback();
       setVoiceLoopback(false);
+      setMicBlockedByOs(false);
       const snap = await invoke<VoiceSnapshot>("leave_voice_channel");
       setVoiceState(snap);
       notify("Sesli odadan ayrıldın");
@@ -810,6 +839,15 @@ export default function App() {
 
   const handleToggleMute = async () => {
     const nextMuted = !voiceState.muted;
+    if (!nextMuted && micBlockedByOs && voiceState.active_group_id) {
+      try {
+        await startMicCaptureForGroup(voiceState.active_group_id);
+        setMicBlockedByOs(false);
+      } catch {
+        notify("Windows mikrofon izni hâlâ kapalı. 'Mikrofon İzni' butonundan masaüstü uygulamalarına izin ver.");
+        return;
+      }
+    }
     try {
       const snap = await invoke<VoiceSnapshot>("set_voice_mute_deafen", {
         muted: nextMuted,
@@ -1732,6 +1770,15 @@ export default function App() {
               <div className="voice-room-actions">
                 {voiceState.active_group_id === activeGroup.id ? (
                   <>
+                    {micBlockedByOs && (
+                      <button
+                        className="btn-secondary voice-btn-off"
+                        onClick={() => invoke("open_windows_mic_settings").catch(() => {})}
+                        title="Windows Ayarlar → Gizlilik → Mikrofon sayfasını aç"
+                      >
+                        Mikrofon İzni Aç
+                      </button>
+                    )}
                     <button
                       className={`btn-secondary ${voiceState.muted ? "voice-btn-off" : ""}`}
                       onClick={handleToggleMute}

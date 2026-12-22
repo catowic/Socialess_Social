@@ -920,6 +920,21 @@ async fn send_voice_frame(
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn open_windows_mic_settings() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        std::process::Command::new("cmd.exe")
+            .args(["/C", "start", "ms-settings:privacy-microphone"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let depo = Arc::new(Mutex::new(
@@ -983,6 +998,7 @@ pub fn run() {
             leave_voice_channel,
             set_voice_mute_deafen,
             send_voice_frame,
+            open_windows_mic_settings,
         ])
         .build(tauri::generate_context!())
         .expect("Tauri uygulaması oluşturulamadı");
