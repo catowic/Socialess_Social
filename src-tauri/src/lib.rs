@@ -5,12 +5,15 @@ mod updater;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64URL, Engine as _};
 use chrono::Utc;
-use network::{P2PNode, ProfileSyncPayload, ReactionSyncPayload};
+use network::{
+    FeedDeletePayload, FeedEditPayload, FeedPinPayload, FollowSyncPayload, GroupMemberStatus,
+    GroupMetaPayload, P2PNode, ProfileSyncPayload, ReactionSyncPayload, RoleSyncPayload,
+};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use storage::{
     AuditEntry, ChatMessage, DashboardStats, Depo, DirectMessage, FeedItem, Group, NetworkUser,
-    NotificationItem,
+    NotificationItem, StorageUsage, SyncConfig,
 };
 use tauri::{Manager, RunEvent, State};
 use tokio::sync::Mutex;
@@ -98,6 +101,8 @@ async fn trigger_test_bot_post(
         reply_to: None,
         liked_by: Vec::new(),
         disliked_by: Vec::new(),
+        edited_at: None,
+        quoted_item_id: None,
     };
     d.append_feed_item(&item).map_err(|e| e.to_string())?;
     let _ = d.append_audit(&bot.node_id, &bot.nickname, "BOT_TEST_POST", &format!("[{}] TestBot twit attı", grp.name));
@@ -311,18 +316,31 @@ struct DevicePairingPayload {
 #[tauri::command]
 async fn toggle_pin_feed_item(state: State<'_, AppState>, item_id: String) -> Result<FeedItem, String> {
     let my_id = state.node.node_id_string().await.unwrap_or_else(|| "local".into());
-    let d = state.depo.lock().await;
-    let id = d.load_or_create_identity().map_err(|e| e.to_string())?;
-    if id.role != "authorized" && id.role != "admin" {
-        return Err("Yalnızca Authorized veya Admin kullanıcılar post sabitleyebilir (pinleyebilir).".into());
-    }
-    let updated = d.toggle_pin_feed_item(&item_id).map_err(|e| e.to_string())?;
-    let _ = d.append_audit(
-        &my_id,
-        &id.nickname,
-        if updated.pinned { "PIN_POST" } else { "UNPIN_POST" },
-        &format!("Post ID: {item_id}"),
-    );
+    let updated = {
+        let d = state.depo.lock().await;
+        let id = d.load_or_create_identity().map_err(|e| e.to_string())?;
+        if id.role != "authorized" && id.role != "admin" {
+            return Err("Yalnızca Authorized veya Admin kullanıcılar post sabitleyebilir (pinleyebilir).".into());
+        }
+        let updated = d.toggle_pin_feed_item(&item_id).map_err(|e| e.to_string())?;
+        let _ = d.append_audit(
+            &my_id,
+            &id.nickname,
+            if updated.pinned { "PIN_POST" } else { "UNPIN_POST" },
+            &format!("Post ID: {item_id}"),
+        );
+        updated
+    };
+    state
+        .node
+        .send_group_pin(
+            &updated.group_id,
+            &FeedPinPayload {
+                item_id: updated.id.clone(),
+                pinned: updated.pinned,
+            },
+        )
+        .await;
     Ok(updated)
 }
 
@@ -419,6 +437,7 @@ async fn publish_feed_item(
     content: String,
     image_url: Option<String>,
     reply_to: Option<String>,
+    quoted_item_id: Option<String>,
 ) -> Result<FeedItem, String> {
     if group_id.trim().is_empty() {
         return Err("Twit paylaşmak için önce bir arkadaş grubu seçin veya oluşturun.".into());
@@ -458,6 +477,8 @@ async fn publish_feed_item(
             reply_to,
             liked_by: Vec::new(),
             disliked_by: Vec::new(),
+            edited_at: None,
+            quoted_item_id: quoted_item_id.filter(|q| !q.trim().is_empty()),
         };
         d.append_feed_item(&item).map_err(|e| e.to_string())?;
         let _ = d.append_audit(
@@ -513,16 +534,70 @@ async fn send_dm(
 #[tauri::command]
 async fn delete_feed_item(state: State<'_, AppState>, item_id: String) -> Result<bool, String> {
     let my_id = state.node.node_id_string().await.unwrap_or_default();
-    let d = state.depo.lock().await;
-    let id = d.load_or_create_identity().map_err(|e| e.to_string())?;
-    if id.role != "admin" && id.role != "authorized" {
-        return Err("Bu işlem için Admin veya Authorized yetkisi gerekir".into());
-    }
-    let deleted = d.delete_feed_item(&item_id).map_err(|e| e.to_string())?;
+    let (deleted, target_group_id) = {
+        let d = state.depo.lock().await;
+        let id = d.load_or_create_identity().map_err(|e| e.to_string())?;
+        let existing = d
+            .load_feed()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|it| it.id == item_id);
+        let is_author = existing
+            .as_ref()
+            .map(|it| it.author_id == my_id)
+            .unwrap_or(false);
+        if !is_author && id.role != "admin" && id.role != "authorized" {
+            return Err("Bu işlem için twit sahibi, Admin veya Authorized olmalısın".into());
+        }
+        let gid = existing.map(|it| it.group_id).unwrap_or_default();
+        let deleted = d.delete_feed_item(&item_id).map_err(|e| e.to_string())?;
+        if deleted {
+            let _ = d.append_audit(&my_id, &id.nickname, "MODERATE_DELETE", &format!("Silinen ID: {item_id}"));
+        }
+        (deleted, gid)
+    };
     if deleted {
-        let _ = d.append_audit(&my_id, &id.nickname, "MODERATE_DELETE", &format!("Silinen ID: {item_id}"));
+        state
+            .node
+            .send_group_delete(
+                &target_group_id,
+                &FeedDeletePayload {
+                    item_id,
+                    actor_id: my_id,
+                },
+            )
+            .await;
     }
     Ok(deleted)
+}
+
+#[tauri::command]
+async fn edit_feed_item(
+    state: State<'_, AppState>,
+    item_id: String,
+    content: String,
+) -> Result<FeedItem, String> {
+    if content.trim().is_empty() {
+        return Err("Twit içeriği boş olamaz".into());
+    }
+    let my_id = state.node.node_id_string().await.unwrap_or_default();
+    let updated = {
+        let d = state.depo.lock().await;
+        d.edit_feed_item(&item_id, &my_id, &content)
+            .map_err(|e| e.to_string())?
+    };
+    state
+        .node
+        .send_group_edit(
+            &updated.group_id,
+            &FeedEditPayload {
+                item_id: updated.id.clone(),
+                content: updated.content.clone(),
+                edited_at: updated.edited_at.clone().unwrap_or_else(|| Utc::now().to_rfc3339()),
+            },
+        )
+        .await;
+    Ok(updated)
 }
 
 #[tauri::command]
@@ -538,15 +613,26 @@ async fn list_users(state: State<'_, AppState>) -> Result<Vec<NetworkUser>, Stri
 #[tauri::command]
 async fn toggle_follow(state: State<'_, AppState>, target_id: String) -> Result<bool, String> {
     let my_id = state.node.node_id_string().await.unwrap_or_default();
-    let d = state.depo.lock().await;
-    let id = d.load_or_create_identity().map_err(|e| e.to_string())?;
-    let now_following = d.toggle_follow(&my_id, &target_id).map_err(|e| e.to_string())?;
-    let _ = d.append_audit(
-        &my_id,
-        &id.nickname,
-        if now_following { "FOLLOW_USER" } else { "UNFOLLOW_USER" },
-        &format!("Hedef: {target_id}"),
-    );
+    let now_following = {
+        let d = state.depo.lock().await;
+        let id = d.load_or_create_identity().map_err(|e| e.to_string())?;
+        let now_following = d.toggle_follow(&my_id, &target_id).map_err(|e| e.to_string())?;
+        let _ = d.append_audit(
+            &my_id,
+            &id.nickname,
+            if now_following { "FOLLOW_USER" } else { "UNFOLLOW_USER" },
+            &format!("Hedef: {target_id}"),
+        );
+        now_following
+    };
+    state
+        .node
+        .broadcast_follow(&FollowSyncPayload {
+            follower_id: my_id,
+            target_id,
+            following: now_following,
+        })
+        .await;
     Ok(now_following)
 }
 
@@ -570,28 +656,40 @@ async fn set_user_role(
     permissions: Vec<String>,
 ) -> Result<NetworkUser, String> {
     let my_id = state.node.node_id_string().await.unwrap_or_default();
-    let d = state.depo.lock().await;
-    let id = d.load_or_create_identity().map_err(|e| e.to_string())?;
-    if id.role != "admin" {
-        return Err("Yalnızca Admin rol ve yetki değiştirebilir".into());
-    }
-    if target_id == my_id && role != "admin" {
-        return Err("Admin olan kullanıcı kendi admin rolünden çıkamaz!".into());
-    }
-    let updated = d
-        .set_user_role(&target_id, &role, permissions.clone(), &id.nickname)
-        .map_err(|e| e.to_string())?;
-    if target_id == my_id {
-        let mut my_id_file = id.clone();
-        my_id_file.role = role.clone();
-        let _ = d.save_identity(&my_id_file);
-    }
-    let _ = d.append_audit(
-        &my_id,
-        &id.nickname,
-        "ROLE_GRANTED",
-        &format!("{} -> {} ({})", updated.nickname, role, permissions.join(", ")),
-    );
+    let (updated, granted_by) = {
+        let d = state.depo.lock().await;
+        let id = d.load_or_create_identity().map_err(|e| e.to_string())?;
+        if id.role != "admin" {
+            return Err("Yalnızca Admin rol ve yetki değiştirebilir".into());
+        }
+        if target_id == my_id && role != "admin" {
+            return Err("Admin olan kullanıcı kendi admin rolünden çıkamaz!".into());
+        }
+        let updated = d
+            .set_user_role(&target_id, &role, permissions.clone(), &id.nickname)
+            .map_err(|e| e.to_string())?;
+        if target_id == my_id {
+            let mut my_id_file = id.clone();
+            my_id_file.role = role.clone();
+            let _ = d.save_identity(&my_id_file);
+        }
+        let _ = d.append_audit(
+            &my_id,
+            &id.nickname,
+            "ROLE_GRANTED",
+            &format!("{} -> {} ({})", updated.nickname, role, permissions.join(", ")),
+        );
+        (updated, id.nickname)
+    };
+    state
+        .node
+        .broadcast_role(&RoleSyncPayload {
+            target_id,
+            role,
+            permissions,
+            granted_by,
+        })
+        .await;
     Ok(updated)
 }
 
@@ -640,6 +738,135 @@ async fn install_update(
     Ok(())
 }
 
+#[tauri::command]
+async fn leave_group(state: State<'_, AppState>, group_id: String) -> Result<bool, String> {
+    let my_id = state.node.node_id_string().await.unwrap_or_default();
+    let d = state.depo.lock().await;
+    let id = d.load_or_create_identity().map_err(|e| e.to_string())?;
+    let left = d.leave_group(&group_id).map_err(|e| e.to_string())?;
+    if left {
+        let _ = d.append_audit(&my_id, &id.nickname, "LEAVE_GROUP", &format!("Grup ID: {group_id}"));
+    }
+    Ok(left)
+}
+
+#[tauri::command]
+async fn update_group_info(
+    state: State<'_, AppState>,
+    group_id: String,
+    name: String,
+    description: String,
+) -> Result<Group, String> {
+    if name.trim().is_empty() {
+        return Err("Grup adı boş olamaz".into());
+    }
+    let updated = {
+        let d = state.depo.lock().await;
+        d.update_group_info(&group_id, &name, &description)
+            .map_err(|e| e.to_string())?
+    };
+    state
+        .node
+        .send_group_meta(
+            &group_id,
+            &GroupMetaPayload {
+                group_id: updated.id.clone(),
+                name: updated.name.clone(),
+                description: updated.description.clone(),
+            },
+        )
+        .await;
+    Ok(updated)
+}
+
+#[tauri::command]
+async fn kick_group_member(
+    state: State<'_, AppState>,
+    group_id: String,
+    target_node_id: String,
+) -> Result<Group, String> {
+    let my_id = state.node.node_id_string().await.unwrap_or_default();
+    if target_node_id == my_id {
+        return Err("Kendini gruptan atamazsın; bunun yerine Gruptan Ayrıl seçeneğini kullan.".into());
+    }
+    let (updated, old_key) = {
+        let d = state.depo.lock().await;
+        let id = d.load_or_create_identity().map_err(|e| e.to_string())?;
+        let res = d
+            .kick_peer_and_rotate_key(&group_id, &target_node_id)
+            .map_err(|e| e.to_string())?;
+        let _ = d.append_audit(
+            &my_id,
+            &id.nickname,
+            "KICK_MEMBER",
+            &format!("Grup: {}, Çıkarılan: {} (anahtar yenilendi)", res.0.name, target_node_id),
+        );
+        res
+    };
+    state
+        .node
+        .notify_kick_with_old_key(&updated, &old_key, &target_node_id)
+        .await;
+    Ok(updated)
+}
+
+#[tauri::command]
+async fn get_group_members(
+    state: State<'_, AppState>,
+    group_id: String,
+) -> Result<Vec<GroupMemberStatus>, String> {
+    state
+        .node
+        .get_group_members(&group_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn send_typing(state: State<'_, AppState>, group_id: String) -> Result<(), String> {
+    state.node.send_typing(&group_id).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_sync_config(state: State<'_, AppState>) -> Result<SyncConfig, String> {
+    let d = state.depo.lock().await;
+    d.load_sync_config().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn set_sync_server(
+    state: State<'_, AppState>,
+    server_addr_json: String,
+) -> Result<SyncConfig, String> {
+    let d = state.depo.lock().await;
+    let mut cfg = d.load_sync_config().map_err(|e| e.to_string())?;
+    cfg.server_addr_json = server_addr_json.trim().to_string();
+    d.save_sync_config(&cfg).map_err(|e| e.to_string())?;
+    Ok(cfg)
+}
+
+#[tauri::command]
+async fn sync_now(state: State<'_, AppState>) -> Result<usize, String> {
+    state
+        .node
+        .sync_with_server()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_storage_usage(state: State<'_, AppState>) -> Result<StorageUsage, String> {
+    let d = state.depo.lock().await;
+    d.compute_storage_usage().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn cleanup_storage(state: State<'_, AppState>, target: String) -> Result<String, String> {
+    let d = state.depo.lock().await;
+    d.cleanup_storage(&target).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let depo = Arc::new(Mutex::new(
@@ -678,6 +905,7 @@ pub fn run() {
             get_dms,
             send_dm,
             delete_feed_item,
+            edit_feed_item,
             list_users,
             toggle_follow,
             get_notifications,
@@ -687,6 +915,16 @@ pub fn run() {
             get_dashboard_stats,
             check_for_update,
             install_update,
+            leave_group,
+            update_group_info,
+            kick_group_member,
+            get_group_members,
+            send_typing,
+            get_sync_config,
+            set_sync_server,
+            sync_now,
+            get_storage_usage,
+            cleanup_storage,
         ])
         .build(tauri::generate_context!())
         .expect("Tauri uygulaması oluşturulamadı");

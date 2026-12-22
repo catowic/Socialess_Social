@@ -166,10 +166,11 @@ p2p-chat-rs/
 | Kategori | Komutlar |
 | :--- | :--- |
 | **Kimlik & Profil** | `get_status`, `set_nickname`, `update_profile`, `rotate_personal_key`, `create_device_pairing_code`, `link_second_device` |
-| **Gruplar** | `list_groups`, `create_group`, `rotate_group_key`, `get_invite_ticket`, `join_group_with_ticket`, `get_messages`, `send_message` |
-| **Grup Twit Akışı** | `get_feed`, `publish_feed_item`, `react_feed_item`, `toggle_pin_feed_item`, `delete_feed_item` |
+| **Gruplar** | `list_groups`, `create_group`, `rotate_group_key`, `get_invite_ticket`, `join_group_with_ticket`, `leave_group`, `update_group_info`, `kick_group_member`, `get_group_members`, `send_typing`, `get_messages`, `send_message` |
+| **Grup Twit Akışı** | `get_feed`, `publish_feed_item`, `edit_feed_item`, `react_feed_item`, `toggle_pin_feed_item`, `delete_feed_item` |
 | **DM** | `get_dms`, `send_dm` |
 | **Takip & Bildirim** | `list_users`, `toggle_follow`, `get_notifications`, `mark_notifications_read` |
+| **Sync & Depo** | `get_sync_config`, `set_sync_server`, `sync_now`, `get_storage_usage`, `cleanup_storage` |
 | **Yönetim & Test** | `set_user_role`, `get_audit_logs`, `get_dashboard_stats`, `trigger_test_bot_post` |
 | **Oto-Güncelleme** | `check_for_update`, `install_update` |
 
@@ -215,11 +216,12 @@ Her `main` push işleminde `.github/workflows/build.yml` otomatik olarak çalı�
 
 ## 🗺️ Yol Haritası
 
-- [ ] Grup içi gerçek zamanlı çevrimiçi üye listesi ve okundu/yazıyor göstergesi
-- [ ] Takip etme ve Admin yetki değişikliklerinin P2P yayını
-- [ ] Masaüstü arayüzüne `kordon-server` adres/sync bağlantısı eklenmesi
-- [ ] Kategorili arama ve `#hashtag` filtreleme
-- [ ] Windows masaüstü bildirimleri ve ses uyarıları
+- [x] Grup içi çevrimiçi üye listesi, grup yönetimi (ayrıl/üye çıkar/düzenle) ve yazıyor göstergesi
+- [x] Takip etme, silme, sabitleme, düzenleme ve Admin rol değişikliklerinin P2P yayını
+- [x] Masaüstü arayüzüne `kordon-server` çevrimdışı sync bağlantısı eklenmesi
+- [x] Arama, `#hashtag` filtreleme, twit düzenleme ve alıntılama (quote)
+- [x] Masaüstü bildirimleri, bildirim sesi ve yerel depo temizleme önerileri
+- [ ] macOS (`.dmg`) ve Linux (`.AppImage` / `.deb`) crossplay derlemeleri
 - [ ] Mobil uygulama (Android / iOS)
 
 ---

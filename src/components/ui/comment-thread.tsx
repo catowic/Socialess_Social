@@ -7,6 +7,9 @@ import {
   Italic,
   Megaphone,
   MessageSquare,
+  Pencil,
+  Repeat2,
+  Search,
   Send,
   ThumbsDown,
   ThumbsUp,
@@ -29,10 +32,13 @@ export interface ThreadPostItem {
   reply_to?: string | null;
   liked_by: string[];
   disliked_by: string[];
+  edited_at?: string | null;
+  quoted_item_id?: string | null;
 }
 
 export interface CommentThreadFeedProps {
   heading?: string;
+  subtitleExtra?: string;
   items: ThreadPostItem[];
   allComments: ThreadPostItem[];
   groupNames?: Record<string, string>;
@@ -50,6 +56,11 @@ export interface CommentThreadFeedProps {
   postTitle: string;
   postContent: string;
   postImageUrl: string;
+  quotedPost?: ThreadPostItem | null;
+  onQuotePost?: (item: ThreadPostItem | null) => void;
+  onEditPost?: (itemId: string, content: string) => Promise<void>;
+  typingUsers?: string[];
+  onComposerTyping?: () => void;
   onChangeKind: (kind: "post" | "bildiri") => void;
   onChangeTitle: (val: string) => void;
   onChangeContent: (val: string) => void;
@@ -68,9 +79,9 @@ type SortMode = "newest" | "oldest" | "top";
 type FilterMode = "all" | "bildiri" | "unanswered";
 
 const INLINE_PATTERN =
-  /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|@[A-Za-z0-9._-]+|https?:\/\/[^\s]+)/g;
+  /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|#[A-Za-z0-9_çğıöşüÇĞİÖŞÜ-]+|@[A-Za-z0-9._-]+|https?:\/\/[^\s]+)/g;
 
-function renderRichText(text: string): React.ReactNode {
+function renderRichText(text: string, onHashtagClick?: (tag: string) => void): React.ReactNode {
   return text.split(INLINE_PATTERN).map((part, idx) => {
     if (!part) return null;
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
@@ -81,6 +92,18 @@ function renderRichText(text: string): React.ReactNode {
     }
     if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
       return <code key={idx} className="ct-code">{part.slice(1, -1)}</code>;
+    }
+    if (part.startsWith("#") && part.length > 1) {
+      return (
+        <button
+          key={idx}
+          type="button"
+          className="ct-hashtag"
+          onClick={() => onHashtagClick?.(part)}
+        >
+          {part}
+        </button>
+      );
     }
     if (part.startsWith("@")) {
       return <span key={idx} className="ct-mention">{part}</span>;
@@ -99,10 +122,19 @@ function renderRichText(text: string): React.ReactNode {
 export function CommentThreadFeed(props: CommentThreadFeedProps) {
   const [sort, setSort] = useState<SortMode>("newest");
   const [filter, setFilter] = useState<FilterMode>("all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const itemsById = useMemo(() => {
+    const map = new Map<string, ThreadPostItem>();
+    for (const it of props.items) map.set(it.id, it);
+    return map;
+  }, [props.items]);
 
   const commentsByParent = useMemo(() => {
     const map = new Map<string, ThreadPostItem[]>();
@@ -139,9 +171,14 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
   );
 
   const visibleItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     const filtered = props.items.filter((it) => {
-      if (filter === "bildiri") return it.kind === "bildiri";
-      if (filter === "unanswered") return (commentsByParent.get(it.id)?.length ?? 0) === 0;
+      if (filter === "bildiri" && it.kind !== "bildiri") return false;
+      if (filter === "unanswered" && (commentsByParent.get(it.id)?.length ?? 0) !== 0) return false;
+      if (q) {
+        const hay = `${it.author_name} ${it.title ?? ""} ${it.content}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
 
@@ -154,7 +191,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
       if (sort === "oldest") return t(a) - t(b);
       return t(b) - t(a);
     });
-  }, [props.items, filter, sort, commentsByParent]);
+  }, [props.items, filter, sort, searchQuery, commentsByParent]);
 
   const applyFormat = (marker: string) => {
     const el = composerRef.current;
@@ -208,7 +245,8 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
             <div>
               <h3 className="ct-title">{props.heading || "Grup Twit Akışı"}</h3>
               <p className="ct-subtitle">
-                {props.items.length} twit · {props.allComments.length} yanıt · {participants.length} katılımcı · Yalnızca grup üyeleri görebilir
+                {props.subtitleExtra ? `${props.subtitleExtra} · ` : ""}
+                {props.items.length} twit · {props.allComments.length} yanıt · {participants.length} katılımcı
               </p>
             </div>
           </div>
@@ -233,24 +271,41 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
           </div>
         </div>
 
-        {/* Filtre Butonları */}
-        <div className="ct-filter-row">
-          {(
-            [
-              ["all", "Tümü", filterCounts.all],
-              ["bildiri", "Bildiri", filterCounts.bildiri],
-              ["unanswered", "Yanıtsız", filterCounts.unanswered],
-            ] as [FilterMode, string, number][]
-          ).map(([id, label, count]) => (
-            <button
-              key={id}
-              type="button"
-              className={`ct-filter-pill ${filter === id ? "active" : ""}`}
-              onClick={() => setFilter(id)}
-            >
-              {label} <span className="ct-filter-count">{count}</span>
-            </button>
-          ))}
+        {/* Filtre Butonları & Arama / #Hashtag Çubuğu */}
+        <div className="ct-filter-row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {(
+              [
+                ["all", "Tümü", filterCounts.all],
+                ["bildiri", "Bildiri", filterCounts.bildiri],
+                ["unanswered", "Yanıtsız", filterCounts.unanswered],
+              ] as [FilterMode, string, number][]
+            ).map(([id, label, count]) => (
+              <button
+                key={id}
+                type="button"
+                className={`ct-filter-pill ${filter === id ? "active" : ""}`}
+                onClick={() => setFilter(id)}
+              >
+                {label} <span className="ct-filter-count">{count}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="ct-search-box">
+            <Search size={13} color="#71717a" />
+            <input
+              className="ct-search-input"
+              placeholder="Ara: metin, @kullanıcı, #etiket..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            {searchQuery && (
+              <button type="button" className="x-action-btn" onClick={() => setSearchQuery("")}>
+                <X size={12} />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Zengin Metin Composer */}
@@ -306,17 +361,37 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
             )}
           </div>
 
+          {props.quotedPost && (
+            <div className="ct-quote-preview">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <span style={{ fontSize: 11.5, color: "#a1a1aa" }}>
+                  <Repeat2 size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                  Alıntılanıyor: <strong>@{props.quotedPost.author_name}</strong>
+                </span>
+                <button type="button" className="x-action-btn" onClick={() => props.onQuotePost?.(null)}>
+                  <X size={12} />
+                </button>
+              </div>
+              <div style={{ fontSize: 12.5, color: "#d4d4d8", marginTop: 4 }}>
+                {props.quotedPost.content.slice(0, 140)}
+              </div>
+            </div>
+          )}
+
           <textarea
             ref={composerRef}
             className="ct-textarea"
             rows={2}
             placeholder={
               props.postKind === "bildiri"
-                ? "Resmi bildiri metnini yaz... (**kalın**, *eğik*, `kod`, @etiket)"
-                : "Tartışmaya katıl veya bir şey paylaş... (**kalın**, *eğik*, `kod`, @etiket)"
+                ? "Resmi bildiri metnini yaz... (**kalın**, *eğik*, `kod`, #etiket, @kullanıcı)"
+                : "Grubuna bir şey twitle... (**kalın**, *eğik*, `kod`, #etiket, @kullanıcı)"
             }
             value={props.postContent}
-            onChange={(e) => props.onChangeContent(e.target.value)}
+            onChange={(e) => {
+              props.onChangeContent(e.target.value);
+              props.onComposerTyping?.();
+            }}
             onKeyDown={(e) => {
               if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                 e.preventDefault();
@@ -371,6 +446,12 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
         </div>
         )}
 
+        {props.typingUsers && props.typingUsers.length > 0 && (
+          <div className="ct-typing-bar">
+            {props.typingUsers.join(", ")} yazıyor...
+          </div>
+        )}
+
         {/* Gönderi Listesi */}
         {visibleItems.length === 0 ? (
           <div className="ct-empty">
@@ -409,10 +490,66 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                         )}
                         {item.kind === "bildiri" && <span className="bildiri-tag">BİLDİRİ</span>}
                         <span className="ct-time">{props.formatTime(item.timestamp)}</span>
+                        {item.edited_at && <span className="ct-time">(düzenlendi)</span>}
                       </div>
 
                       {item.title && <div className="ct-post-title">{item.title}</div>}
-                      <div className="ct-text">{renderRichText(item.content)}</div>
+
+                      {editingId === item.id ? (
+                        <div className="ct-reply-inner" style={{ marginTop: 6 }}>
+                          <textarea
+                            autoFocus
+                            rows={2}
+                            className="ct-textarea compact"
+                            value={editDraft}
+                            onChange={(e) => setEditDraft(e.target.value)}
+                          />
+                          <div className="ct-reply-actions">
+                            <button
+                              type="button"
+                              className="ct-action-link"
+                              onClick={() => {
+                                setEditingId(null);
+                                setEditDraft("");
+                              }}
+                            >
+                              <X size={12} /> İptal
+                            </button>
+                            <button
+                              type="button"
+                              className="ct-submit-btn"
+                              disabled={!editDraft.trim()}
+                              onClick={async () => {
+                                if (!props.onEditPost) return;
+                                await props.onEditPost(item.id, editDraft);
+                                setEditingId(null);
+                                setEditDraft("");
+                              }}
+                            >
+                              Kaydet
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="ct-text">{renderRichText(item.content, (tag) => setSearchQuery(tag))}</div>
+                      )}
+
+                      {item.quoted_item_id && itemsById.get(item.quoted_item_id) && (
+                        <div className="ct-quoted-card">
+                          <div className="ct-meta" style={{ marginBottom: 4 }}>
+                            <strong style={{ fontSize: 12 }}>
+                              @{itemsById.get(item.quoted_item_id)!.author_name}
+                            </strong>
+                            <span className="ct-time">
+                              {props.formatTime(itemsById.get(item.quoted_item_id)!.timestamp)}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 12.5, color: "#d4d4d8" }}>
+                            {renderRichText(itemsById.get(item.quoted_item_id)!.content, (tag) => setSearchQuery(tag))}
+                          </div>
+                        </div>
+                      )}
+
                       {item.image_url && (
                         <img src={item.image_url} alt="Post medyası" className="post-media-img" />
                       )}
@@ -451,7 +588,33 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                           <MessageSquare size={13} /> Yanıtla
                         </button>
 
-                        {props.isPrivileged && (
+                        {props.onQuotePost && (
+                          <button
+                            type="button"
+                            className="ct-action-link"
+                            onClick={() => {
+                              props.onQuotePost?.(item);
+                              composerRef.current?.focus();
+                            }}
+                          >
+                            <Repeat2 size={13} /> Alıntıla
+                          </button>
+                        )}
+
+                        {props.onEditPost && props.currentUserId && item.author_id === props.currentUserId && (
+                          <button
+                            type="button"
+                            className="ct-action-link"
+                            onClick={() => {
+                              setEditingId(item.id);
+                              setEditDraft(item.content);
+                            }}
+                          >
+                            <Pencil size={12} /> Düzenle
+                          </button>
+                        )}
+
+                        {(props.isPrivileged || (props.currentUserId && item.author_id === props.currentUserId)) && (
                           <button
                             type="button"
                             className="ct-action-link danger"

@@ -30,6 +30,12 @@ import {
   User,
   Download,
   CheckCircle2,
+  Server,
+  HardDrive,
+  Volume2,
+  VolumeX,
+  LogOut,
+  UserMinus,
 } from "lucide-react";
 import { CommentThreadFeed, type ThreadPostItem } from "./components/ui/comment-thread";
 import "./App.css";
@@ -44,9 +50,40 @@ interface PeerInfo {
 interface Group {
   id: string;
   name: string;
+  description?: string;
   key_hex: string;
   peers: PeerInfo[];
   created_at: string;
+}
+
+interface GroupMemberStatus {
+  node_id: string;
+  nickname: string;
+  online: boolean;
+  last_seen: string;
+  is_me: boolean;
+}
+
+interface SyncConfig {
+  server_addr_json: string;
+  cursors: Record<string, number>;
+}
+
+interface StorageUsage {
+  total_bytes: number;
+  feed_bytes: number;
+  dms_bytes: number;
+  chats_bytes: number;
+  audit_bytes: number;
+  dm_file_count: number;
+  feed_item_count: number;
+  suggestions: string[];
+}
+
+interface TypingEvent {
+  group_id: string;
+  sender_id: string;
+  sender_name: string;
 }
 
 interface DirectMessage {
@@ -171,6 +208,35 @@ export default function App() {
   const [postTitle, setPostTitle] = useState("");
   const [postContent, setPostContent] = useState("");
   const [postImageUrl, setPostImageUrl] = useState("");
+  const [quotedPost, setQuotedPost] = useState<ThreadPostItem | null>(null);
+
+  // Group Members, Management & Typing
+  const [groupManageOpen, setGroupManageOpen] = useState(false);
+  const [groupMembers, setGroupMembers] = useState<GroupMemberStatus[]>([]);
+  const [editGroupName, setEditGroupName] = useState("");
+  const [editGroupDesc, setEditGroupDesc] = useState("");
+  const [typingByGroup, setTypingByGroup] = useState<Record<string, Record<string, { name: string; at: number }>>>({});
+  const lastTypingSentRef = useRef<number>(0);
+
+  // Sync Server Modal
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [syncServerInput, setSyncServerInput] = useState("");
+  const [syncing, setSyncing] = useState(false);
+
+  // Storage Cleanup Modal
+  const [storageModalOpen, setStorageModalOpen] = useState(false);
+  const [storageUsage, setStorageUsage] = useState<StorageUsage | null>(null);
+
+  // Desktop Notification & Sound Preference
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("kordon_sound_notif") !== "off";
+    } catch {
+      return true;
+    }
+  });
+  const soundEnabledRef = useRef<boolean>(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
 
   // DM State
   const [dmPeerId, setDmPeerId] = useState<string | null>(null);
@@ -240,6 +306,46 @@ export default function App() {
     setTimeout(() => setToast(null), 3500);
   };
 
+  const playNotificationChime = () => {
+    if (!soundEnabledRef.current) return;
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(660, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.23);
+    } catch {
+      // ignore audio error
+    }
+  };
+
+  const fireDesktopNotification = (title: string, body: string) => {
+    playNotificationChime();
+    if (!soundEnabledRef.current) return;
+    try {
+      if ("Notification" in window) {
+        if (Notification.permission === "granted") {
+          new Notification(title, { body });
+        } else if (Notification.permission === "default") {
+          Notification.requestPermission().then((perm) => {
+            if (perm === "granted") new Notification(title, { body });
+          });
+        }
+      }
+    } catch {
+      // ignore notification error
+    }
+  };
+
   const loadAllSocial = async () => {
     try {
       const [f, u, n] = await Promise.all([
@@ -302,10 +408,23 @@ export default function App() {
       setOnline(true);
       invoke<AppStatus>("get_status").then(setStatus).catch(() => {});
       loadAllSocial();
+      // Yapılandırılmış sync sunucusu varsa çevrimdışı kaçırılan twitleri çek
+      invoke<SyncConfig>("get_sync_config")
+        .then((cfg) => {
+          if (cfg.server_addr_json) {
+            invoke<number>("sync_now")
+              .then((n) => {
+                if (n > 0) loadAllSocial();
+              })
+              .catch(() => {});
+          }
+        })
+        .catch(() => {});
     });
     const u3 = listen<ThreadPostItem>("feed-updated", () => loadAllSocial());
     const u4 = listen<NotificationItem>("new-notification", (ev) => {
       setNotifications((prev) => [ev.payload, ...prev]);
+      fireDesktopNotification(`Kordon P2P — ${ev.payload.actor_name}`, ev.payload.summary);
     });
     const u5 = listen("users-updated", () => loadAllSocial());
     const u6 = listen("groups-updated", () => refreshGroups());
@@ -314,12 +433,43 @@ export default function App() {
       if (dm.peer_id === dmPeerIdRef.current) {
         setDmMessages((prev) => (prev.some((m) => m.id === dm.id) ? prev : [...prev, dm]));
       }
+      if (!dm.is_mine) {
+        fireDesktopNotification(`Yeni DM — @${dm.sender_name}`, dm.content);
+      }
     });
     const u8 = listen<UpdateProgressEvent>("update-progress", (ev) => {
       setUpdateProgress(ev.payload);
     });
+    const u9 = listen<TypingEvent>("peer-typing", (ev) => {
+      const { group_id, sender_id, sender_name } = ev.payload;
+      setTypingByGroup((prev) => ({
+        ...prev,
+        [group_id]: {
+          ...(prev[group_id] || {}),
+          [sender_id]: { name: sender_name, at: Date.now() },
+        },
+      }));
+    });
+
+    const typingCleanup = window.setInterval(() => {
+      const now = Date.now();
+      setTypingByGroup((prev) => {
+        let changed = false;
+        const next: typeof prev = {};
+        for (const [gid, map] of Object.entries(prev)) {
+          const kept: Record<string, { name: string; at: number }> = {};
+          for (const [uid, info] of Object.entries(map)) {
+            if (now - info.at < 3500) kept[uid] = info;
+            else changed = true;
+          }
+          if (Object.keys(kept).length > 0) next[gid] = kept;
+        }
+        return changed ? next : prev;
+      });
+    }, 1500);
 
     return () => {
+      window.clearInterval(typingCleanup);
       u1.then((f) => f());
       u3.then((f) => f());
       u4.then((f) => f());
@@ -327,6 +477,7 @@ export default function App() {
       u6.then((f) => f());
       u7.then((f) => f());
       u8.then((f) => f());
+      u9.then((f) => f());
     };
   }, []);
 
@@ -393,15 +544,160 @@ export default function App() {
         content: postContent,
         imageUrl: postImageUrl || null,
         replyTo: null,
+        quotedItemId: quotedPost?.id ?? null,
       });
       setPostTitle("");
       setPostContent("");
       setPostImageUrl("");
+      setQuotedPost(null);
       await loadAllSocial();
       notify(postKind === "bildiri" ? "Grup bildirisi yayınlandı" : "Grup twiti paylaşıldı");
     } catch (e) {
       notify(String(e));
     }
+  };
+
+  const handleEditPost = async (itemId: string, content: string) => {
+    try {
+      const updated = await invoke<ThreadPostItem>("edit_feed_item", { itemId, content });
+      setFeedItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
+      notify("Twit güncellendi");
+    } catch (e) {
+      notify(String(e));
+    }
+  };
+
+  const handleComposerTyping = (groupId: string) => {
+    if (!groupId) return;
+    const now = Date.now();
+    if (now - lastTypingSentRef.current < 2000) return;
+    lastTypingSentRef.current = now;
+    invoke("send_typing", { groupId }).catch(() => {});
+  };
+
+  const openGroupManage = async (grp: Group) => {
+    setEditGroupName(grp.name);
+    setEditGroupDesc(grp.description ?? "");
+    setGroupManageOpen(true);
+    setGroupKeyOpen(false);
+    try {
+      const members = await invoke<GroupMemberStatus[]>("get_group_members", { groupId: grp.id });
+      setGroupMembers(members);
+    } catch {
+      setGroupMembers([]);
+    }
+  };
+
+  const handleSaveGroupInfo = async () => {
+    if (!activeGroup) return;
+    try {
+      await invoke("update_group_info", {
+        groupId: activeGroup.id,
+        name: editGroupName,
+        description: editGroupDesc,
+      });
+      await refreshGroups(activeGroup.id);
+      notify("Grup bilgileri güncellendi");
+    } catch (e) {
+      notify(String(e));
+    }
+  };
+
+  const handleKickMember = async (targetNodeId: string) => {
+    if (!activeGroup) return;
+    try {
+      await invoke("kick_group_member", { groupId: activeGroup.id, targetNodeId });
+      await refreshGroups(activeGroup.id);
+      const members = await invoke<GroupMemberStatus[]>("get_group_members", { groupId: activeGroup.id });
+      setGroupMembers(members);
+      notify("Üye çıkarıldı ve grup anahtarı otomatik yenilendi!");
+    } catch (e) {
+      notify(String(e));
+    }
+  };
+
+  const handleLeaveGroup = async () => {
+    if (!activeGroup) return;
+    try {
+      await invoke("leave_group", { groupId: activeGroup.id });
+      setGroupManageOpen(false);
+      setActiveGroupId(null);
+      setMainView("feed");
+      await Promise.all([refreshGroups(), loadAllSocial()]);
+      notify("Gruptan ayrıldın");
+    } catch (e) {
+      notify(String(e));
+    }
+  };
+
+  const openSyncModal = async () => {
+    setSyncModalOpen(true);
+    try {
+      const cfg = await invoke<SyncConfig>("get_sync_config");
+      setSyncServerInput(cfg.server_addr_json || "");
+    } catch {
+      setSyncServerInput("");
+    }
+  };
+
+  const handleSaveSyncServer = async () => {
+    try {
+      await invoke("set_sync_server", { serverAddrJson: syncServerInput });
+      notify("Sync sunucu adresi kaydedildi");
+    } catch (e) {
+      notify(String(e));
+    }
+  };
+
+  const handleSyncNow = async () => {
+    setSyncing(true);
+    try {
+      await invoke("set_sync_server", { serverAddrJson: syncServerInput });
+      const count = await invoke<number>("sync_now");
+      await loadAllSocial();
+      notify(count > 0 ? `${count} yeni çevrimdışı twit eşitlendi!` : "Eşitleme tamamlandı, yeni twit yok.");
+    } catch (e) {
+      notify(String(e));
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const openStorageModal = async () => {
+    setStorageModalOpen(true);
+    try {
+      const usage = await invoke<StorageUsage>("get_storage_usage");
+      setStorageUsage(usage);
+    } catch (e) {
+      notify(String(e));
+    }
+  };
+
+  const handleCleanupStorage = async (target: "dms" | "old_feed" | "audit") => {
+    try {
+      const msg = await invoke<string>("cleanup_storage", { target });
+      const usage = await invoke<StorageUsage>("get_storage_usage");
+      setStorageUsage(usage);
+      await loadAllSocial();
+      notify(msg);
+    } catch (e) {
+      notify(String(e));
+    }
+  };
+
+  const toggleSoundNotif = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("kordon_sound_notif", next ? "on" : "off");
+      } catch {
+        // ignore
+      }
+      if (next && "Notification" in window && Notification.permission === "default") {
+        Notification.requestPermission().catch(() => {});
+      }
+      return next;
+    });
   };
 
   const handleAddComment = async (parentId: string, groupId: string, text: string) => {
@@ -950,6 +1246,28 @@ export default function App() {
               <span>Güncellemeleri Kontrol Et</span>
               {updateInfo?.has_update && <span className="update-dot" />}
             </button>
+            <button
+              className="ds-dropdown-item"
+              onClick={() => {
+                setProfileMenuOpen(false);
+                openSyncModal();
+              }}
+            >
+              <Server size={14} /> Sync Sunucusu (kordon-server)
+            </button>
+            <button
+              className="ds-dropdown-item"
+              onClick={() => {
+                setProfileMenuOpen(false);
+                openStorageModal();
+              }}
+            >
+              <HardDrive size={14} /> Depo & Temizlik Önerileri
+            </button>
+            <button className="ds-dropdown-item" onClick={toggleSoundNotif}>
+              {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+              <span>Masaüstü Bildirimi & Ses: {soundEnabled ? "Açık" : "Kapalı"}</span>
+            </button>
 
             <div className="ds-dropdown-sep" />
 
@@ -1028,9 +1346,20 @@ export default function App() {
               </button>
             )}
             {mainView === "group" && activeGroup && (
-              <button className="btn-secondary" onClick={() => setGroupKeyOpen((v) => !v)}>
-                <KeyRound size={13} /> Grup Anahtarı & Davet
-              </button>
+              <>
+                <button className="btn-secondary" onClick={() => openGroupManage(activeGroup)}>
+                  <Users size={13} /> Üyeler & Yönetim
+                </button>
+                <button
+                  className="btn-secondary"
+                  onClick={() => {
+                    setGroupManageOpen(false);
+                    setGroupKeyOpen((v) => !v);
+                  }}
+                >
+                  <KeyRound size={13} /> Grup Anahtarı & Davet
+                </button>
+              </>
             )}
             <div className="e2ee-badge">
               <ShieldCheck size={14} />
@@ -1150,6 +1479,10 @@ export default function App() {
                 postTitle={postTitle}
                 postContent={postContent}
                 postImageUrl={postImageUrl}
+                quotedPost={quotedPost}
+                onQuotePost={setQuotedPost}
+                onEditPost={handleEditPost}
+                onComposerTyping={() => handleComposerTyping(composerGroupId || groups[0]?.id || "")}
                 onChangeKind={setPostKind}
                 onChangeTitle={setPostTitle}
                 onChangeContent={setPostContent}
@@ -1229,6 +1562,7 @@ export default function App() {
         {mainView === "group" && activeGroup && (
           <CommentThreadFeed
             heading={`# ${activeGroup.name}`}
+            subtitleExtra={activeGroup.description || "Yalnızca bu grubun üyeleri görebilir"}
             items={activeGroupPosts}
             allComments={activeGroupComments}
             currentUserId={status?.node_id}
@@ -1240,6 +1574,11 @@ export default function App() {
             postTitle={postTitle}
             postContent={postContent}
             postImageUrl={postImageUrl}
+            quotedPost={quotedPost}
+            onQuotePost={setQuotedPost}
+            onEditPost={handleEditPost}
+            typingUsers={Object.values(typingByGroup[activeGroup.id] || {}).map((t) => `@${t.name}`)}
+            onComposerTyping={() => handleComposerTyping(activeGroup.id)}
             onChangeKind={setPostKind}
             onChangeTitle={setPostTitle}
             onChangeContent={setPostContent}
@@ -1831,6 +2170,160 @@ export default function App() {
                 </button>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Grup Üyeleri & Yönetimi Modalı */}
+      {groupManageOpen && activeGroup && (
+        <div className="modal-backdrop" onClick={() => setGroupManageOpen(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="sidebar-title-row">
+              <strong style={{ fontSize: 16 }}># {activeGroup.name} — Üyeler & Yönetim</strong>
+              <button className="x-action-btn" onClick={() => setGroupManageOpen(false)}>
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="x-time">Grup Üyeleri ({groupMembers.length})</div>
+              <div className="member-list-box">
+                {groupMembers.map((m) => (
+                  <div key={m.node_id} className="member-row">
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span className={`presence-dot ${m.online ? "online" : ""}`} />
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 600 }}>
+                          {m.nickname} {m.is_me ? "(Sen)" : ""}
+                        </div>
+                        <div className="x-time">{m.online ? "Çevrimiçi" : "Çevrimdışı"}</div>
+                      </div>
+                    </div>
+                    {!m.is_me && (
+                      <button
+                        className="ds-mini-btn danger"
+                        onClick={() => handleKickMember(m.node_id)}
+                        title="Üyeyi çıkar ve grup anahtarını yenile"
+                      >
+                        <UserMinus size={12} /> Çıkar
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="ds-dropdown-sep" />
+              <div className="x-time">Grup Adı & Açıklaması</div>
+              <input
+                className="input-dark"
+                placeholder="Grup adı..."
+                value={editGroupName}
+                onChange={(e) => setEditGroupName(e.target.value)}
+              />
+              <input
+                className="input-dark"
+                placeholder="Grup açıklaması (isteğe bağlı)..."
+                value={editGroupDesc}
+                onChange={(e) => setEditGroupDesc(e.target.value)}
+              />
+              <div className="btn-row">
+                <button className="btn-primary" style={{ flex: 1 }} onClick={handleSaveGroupInfo}>
+                  Değişiklikleri Kaydet
+                </button>
+                <button className="btn-secondary" style={{ color: "#fca5a5" }} onClick={handleLeaveGroup}>
+                  <LogOut size={13} /> Gruptan Ayrıl
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sync Sunucusu (kordon-server) Modalı */}
+      {syncModalOpen && (
+        <div className="modal-backdrop" onClick={() => setSyncModalOpen(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="sidebar-title-row">
+              <strong style={{ fontSize: 16 }}>Çevrimdışı Sync Sunucusu (kordon-server)</strong>
+              <button className="x-action-btn" onClick={() => setSyncModalOpen(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div style={{ fontSize: 12.5, color: "#a1a1aa" }}>
+              Çalışan bir <code>kordon-server</code> düğümünün JSON adresini girersen, arkadaşların çevrimdışıyken atılan
+              şifreli grup twitleri sunucuda kör olarak bekletilir ve açtıklarında otomatik çekilir.
+            </div>
+            <textarea
+              className="input-dark"
+              rows={4}
+              placeholder='kordon-server JSON adresi (ör. {"id":"...","addrs":[...]})'
+              value={syncServerInput}
+              onChange={(e) => setSyncServerInput(e.target.value)}
+            />
+            <div className="btn-row">
+              <button className="btn-secondary" onClick={handleSaveSyncServer}>
+                Kaydet
+              </button>
+              <button className="btn-primary" style={{ flex: 1 }} disabled={syncing} onClick={handleSyncNow}>
+                <RefreshCw size={13} /> {syncing ? "Eşitleniyor..." : "Şimdi Eşitle"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Depo & Temizlik Önerileri Modalı */}
+      {storageModalOpen && (
+        <div className="modal-backdrop" onClick={() => setStorageModalOpen(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="sidebar-title-row">
+              <strong style={{ fontSize: 16 }}>Yerel Depo & Temizlik Önerileri</strong>
+              <button className="x-action-btn" onClick={() => setStorageModalOpen(false)}>
+                <X size={16} />
+              </button>
+            </div>
+
+            {storageUsage && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                <div className="update-meta-grid">
+                  <div>
+                    <div className="x-time">Toplam Depo</div>
+                    <strong>{(storageUsage.total_bytes / 1024).toFixed(1)} KB</strong>
+                  </div>
+                  <div>
+                    <div className="x-time">Twitler ({storageUsage.feed_item_count})</div>
+                    <strong>{(storageUsage.feed_bytes / 1024).toFixed(1)} KB</strong>
+                  </div>
+                  <div>
+                    <div className="x-time">Özel Mesajlar ({storageUsage.dm_file_count} kişi)</div>
+                    <strong>{(storageUsage.dms_bytes / 1024).toFixed(1)} KB</strong>
+                  </div>
+                  <div>
+                    <div className="x-time">Denetim Kayıtları</div>
+                    <strong>{(storageUsage.audit_bytes / 1024).toFixed(1)} KB</strong>
+                  </div>
+                </div>
+
+                <div className="update-notes-box">
+                  <div className="x-time" style={{ marginBottom: 4 }}>Öneriler</div>
+                  {storageUsage.suggestions.map((s, i) => (
+                    <div key={i} style={{ fontSize: 12.5 }}>• {s}</div>
+                  ))}
+                </div>
+
+                <div className="btn-row" style={{ flexWrap: "wrap" }}>
+                  <button className="btn-secondary" onClick={() => handleCleanupStorage("dms")}>
+                    DM Geçmişini Temizle
+                  </button>
+                  <button className="btn-secondary" onClick={() => handleCleanupStorage("old_feed")}>
+                    Eski Twitleri Buda (Son 100 Kalsın)
+                  </button>
+                  <button className="btn-secondary" onClick={() => handleCleanupStorage("audit")}>
+                    Denetim Kayıtlarını Sil
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -1,7 +1,7 @@
 use anyhow::{anyhow, Context, Result};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -43,6 +43,8 @@ pub struct PeerInfo {
 pub struct Group {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub description: String,
     pub key_hex: String,
     pub peers: Vec<PeerInfo>,
     pub created_at: String,
@@ -81,6 +83,30 @@ pub struct FeedItem {
     pub liked_by: Vec<String>,
     #[serde(default)]
     pub disliked_by: Vec<String>,
+    #[serde(default)]
+    pub edited_at: Option<String>,
+    #[serde(default)]
+    pub quoted_item_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SyncConfig {
+    #[serde(default)]
+    pub server_addr_json: String,
+    #[serde(default)]
+    pub cursors: HashMap<String, usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StorageUsage {
+    pub total_bytes: u64,
+    pub feed_bytes: u64,
+    pub dms_bytes: u64,
+    pub chats_bytes: u64,
+    pub audit_bytes: u64,
+    pub dm_file_count: usize,
+    pub feed_item_count: usize,
+    pub suggestions: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -723,6 +749,7 @@ impl Depo {
         let group = Group {
             id: Uuid::new_v4().to_string(),
             name: name.trim().to_string(),
+            description: String::new(),
             key_hex: crypto::generate_random_hex_key(),
             peers: Vec::new(),
             created_at: Utc::now().to_rfc3339(),
@@ -760,6 +787,7 @@ impl Depo {
         let group = Group {
             id: id.to_string(),
             name: name.trim().to_string(),
+            description: String::new(),
             key_hex: key_hex.trim().to_string(),
             peers,
             created_at: Utc::now().to_rfc3339(),
@@ -802,6 +830,307 @@ impl Depo {
 
     pub fn get_group(&self, group_id: &str) -> Result<Option<Group>> {
         Ok(self.load_groups()?.into_iter().find(|g| g.id == group_id))
+    }
+
+    pub fn leave_group(&self, group_id: &str) -> Result<bool> {
+        let mut groups = self.load_groups()?;
+        let before = groups.len();
+        groups.retain(|g| g.id != group_id);
+        if groups.len() == before {
+            return Ok(false);
+        }
+        self.save_groups(&groups)?;
+        Ok(true)
+    }
+
+    pub fn update_group_info(
+        &self,
+        group_id: &str,
+        name: &str,
+        description: &str,
+    ) -> Result<Group> {
+        let mut groups = self.load_groups()?;
+        let group = groups
+            .iter_mut()
+            .find(|g| g.id == group_id)
+            .context("Grup bulunamadı")?;
+        if !name.trim().is_empty() {
+            group.name = name.trim().to_string();
+        }
+        group.description = description.trim().to_string();
+        let cloned = group.clone();
+        self.save_groups(&groups)?;
+        Ok(cloned)
+    }
+
+    pub fn kick_peer_and_rotate_key(
+        &self,
+        group_id: &str,
+        target_node_id: &str,
+    ) -> Result<(Group, String)> {
+        let mut groups = self.load_groups()?;
+        let group = groups
+            .iter_mut()
+            .find(|g| g.id == group_id)
+            .context("Grup bulunamadı")?;
+        let old_key = group.key_hex.clone();
+        group.peers.retain(|p| p.node_id != target_node_id);
+        group.key_hex = crypto::generate_random_hex_key();
+        let cloned = group.clone();
+        self.save_groups(&groups)?;
+        Ok((cloned, old_key))
+    }
+
+    pub fn apply_remote_key_rotation(
+        &self,
+        group_id: &str,
+        new_key_hex: &str,
+        removed_node_id: &str,
+        my_node_id: &str,
+    ) -> Result<bool> {
+        let mut groups = self.load_groups()?;
+        if removed_node_id == my_node_id {
+            groups.retain(|g| g.id != group_id);
+            self.save_groups(&groups)?;
+            return Ok(true);
+        }
+        if let Some(group) = groups.iter_mut().find(|g| g.id == group_id) {
+            group.peers.retain(|p| p.node_id != removed_node_id);
+            if !new_key_hex.trim().is_empty() {
+                group.key_hex = new_key_hex.trim().to_string();
+            }
+            self.save_groups(&groups)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn save_feed(&self, items: &[FeedItem]) -> Result<()> {
+        let path = self.root.join("feed.jsonl");
+        let mut out = String::new();
+        for it in items {
+            out.push_str(&serde_json::to_string(it)?);
+            out.push('\n');
+        }
+        fs::write(path, out)?;
+        Ok(())
+    }
+
+    pub fn edit_feed_item(
+        &self,
+        item_id: &str,
+        actor_id: &str,
+        new_content: &str,
+    ) -> Result<FeedItem> {
+        let mut items = self.load_feed()?;
+        let mut updated = None;
+        for it in &mut items {
+            if it.id == item_id {
+                if it.author_id != actor_id {
+                    return Err(anyhow!("Yalnızca kendi twitini düzenleyebilirsin"));
+                }
+                it.content = new_content.trim().to_string();
+                it.edited_at = Some(Utc::now().to_rfc3339());
+                updated = Some(it.clone());
+                break;
+            }
+        }
+        let item = updated.context("Twit bulunamadı")?;
+        self.save_feed(&items)?;
+        Ok(item)
+    }
+
+    pub fn apply_remote_edit(
+        &self,
+        item_id: &str,
+        new_content: &str,
+        edited_at: &str,
+    ) -> Result<Option<FeedItem>> {
+        let mut items = self.load_feed()?;
+        let mut updated = None;
+        for it in &mut items {
+            if it.id == item_id {
+                it.content = new_content.to_string();
+                it.edited_at = Some(edited_at.to_string());
+                updated = Some(it.clone());
+                break;
+            }
+        }
+        if updated.is_some() {
+            self.save_feed(&items)?;
+        }
+        Ok(updated)
+    }
+
+    pub fn apply_remote_pin(&self, item_id: &str, pinned: bool) -> Result<Option<FeedItem>> {
+        let mut items = self.load_feed()?;
+        let mut updated = None;
+        for it in &mut items {
+            if it.id == item_id {
+                it.pinned = pinned;
+                updated = Some(it.clone());
+                break;
+            }
+        }
+        if updated.is_some() {
+            self.save_feed(&items)?;
+        }
+        Ok(updated)
+    }
+
+    pub fn apply_remote_delete(&self, item_id: &str) -> Result<bool> {
+        let mut items = self.load_feed()?;
+        let before = items.len();
+        items.retain(|it| it.id != item_id && it.reply_to.as_deref() != Some(item_id));
+        if items.len() == before {
+            return Ok(false);
+        }
+        self.save_feed(&items)?;
+        Ok(true)
+    }
+
+    pub fn apply_remote_follow(
+        &self,
+        follower_id: &str,
+        target_id: &str,
+        following: bool,
+    ) -> Result<()> {
+        let mut users = self.load_users()?;
+        if let Some(follower) = users.iter_mut().find(|u| u.node_id == follower_id) {
+            if following {
+                if !follower.following.contains(&target_id.to_string()) {
+                    follower.following.push(target_id.to_string());
+                }
+            } else {
+                follower.following.retain(|id| id != target_id);
+            }
+        }
+        if let Some(target) = users.iter_mut().find(|u| u.node_id == target_id) {
+            if following {
+                if !target.followers.contains(&follower_id.to_string()) {
+                    target.followers.push(follower_id.to_string());
+                }
+            } else {
+                target.followers.retain(|id| id != follower_id);
+            }
+        }
+        self.save_users(&users)?;
+        Ok(())
+    }
+
+    pub fn load_sync_config(&self) -> Result<SyncConfig> {
+        let path = self.root.join("sync.json");
+        if !path.exists() {
+            return Ok(SyncConfig::default());
+        }
+        let text = fs::read_to_string(path)?;
+        Ok(serde_json::from_str(&text).unwrap_or_default())
+    }
+
+    pub fn save_sync_config(&self, cfg: &SyncConfig) -> Result<()> {
+        fs::write(
+            self.root.join("sync.json"),
+            serde_json::to_string_pretty(cfg)?,
+        )?;
+        Ok(())
+    }
+
+    pub fn compute_storage_usage(&self) -> Result<StorageUsage> {
+        let file_size = |p: PathBuf| -> u64 { fs::metadata(p).map(|m| m.len()).unwrap_or(0) };
+        let dir_stats = |dir: PathBuf| -> (u64, usize) {
+            let mut bytes = 0u64;
+            let mut count = 0usize;
+            if let Ok(rd) = fs::read_dir(dir) {
+                for entry in rd.flatten() {
+                    if let Ok(meta) = entry.metadata() {
+                        if meta.is_file() {
+                            bytes += meta.len();
+                            count += 1;
+                        }
+                    }
+                }
+            }
+            (bytes, count)
+        };
+
+        let feed_bytes = file_size(self.root.join("feed.jsonl"));
+        let audit_bytes = file_size(self.root.join("audit.jsonl"));
+        let (dms_bytes, dm_file_count) = dir_stats(self.root.join("dms"));
+        let (chats_bytes, _) = dir_stats(self.root.join("chats"));
+        let meta_bytes = file_size(self.root.join("identity.json"))
+            + file_size(self.root.join("users.json"))
+            + file_size(self.root.join("groups.json"))
+            + file_size(self.root.join("notifications.json"))
+            + file_size(self.root.join("sync.json"));
+        let total_bytes = feed_bytes + audit_bytes + dms_bytes + chats_bytes + meta_bytes;
+        let feed_item_count = self.load_feed().map(|f| f.len()).unwrap_or(0);
+
+        let mut suggestions = Vec::new();
+        if dms_bytes > 5 * 1024 * 1024 {
+            suggestions.push(format!(
+                "Özel mesaj (DM) arşivi {:.1} MB boyutuna ulaştı — eski DM geçmişini temizleyebilirsin.",
+                dms_bytes as f64 / (1024.0 * 1024.0)
+            ));
+        }
+        if feed_bytes > 10 * 1024 * 1024 || feed_item_count > 500 {
+            suggestions.push(format!(
+                "Twit arşivi {} kayıt ({:.1} MB) — en eski twitleri budayarak yer açabilirsin.",
+                feed_item_count,
+                feed_bytes as f64 / (1024.0 * 1024.0)
+            ));
+        }
+        if audit_bytes > 2 * 1024 * 1024 {
+            suggestions.push("Denetim kayıtları (audit.jsonl) büyümüş — temizleyebilirsin.".into());
+        }
+        if suggestions.is_empty() {
+            suggestions.push("Depo kullanımın sağlıklı ve hafif durumda.".into());
+        }
+
+        Ok(StorageUsage {
+            total_bytes,
+            feed_bytes,
+            dms_bytes,
+            chats_bytes,
+            audit_bytes,
+            dm_file_count,
+            feed_item_count,
+            suggestions,
+        })
+    }
+
+    pub fn cleanup_storage(&self, target: &str) -> Result<String> {
+        match target {
+            "dms" => {
+                let dms_dir = self.root.join("dms");
+                let mut removed = 0usize;
+                if let Ok(rd) = fs::read_dir(&dms_dir) {
+                    for entry in rd.flatten() {
+                        if fs::remove_file(entry.path()).is_ok() {
+                            removed += 1;
+                        }
+                    }
+                }
+                Ok(format!("{} adet DM geçmiş dosyası temizlendi.", removed))
+            }
+            "old_feed" => {
+                let mut items = self.load_feed()?;
+                if items.len() <= 100 {
+                    return Ok("Zaten 100 veya daha az twit var, silinecek eski kayıt yok.".into());
+                }
+                let removed = items.len() - 100;
+                let keep = items.split_off(removed);
+                self.save_feed(&keep)?;
+                Ok(format!("En eski {} twit kaydı temizlendi (son 100 korundu).", removed))
+            }
+            "audit" => {
+                let path = self.root.join("audit.jsonl");
+                if path.exists() {
+                    fs::write(path, "")?;
+                }
+                Ok("Denetim kayıtları (audit.jsonl) temizlendi.".into())
+            }
+            _ => Err(anyhow!("Geçersiz temizleme hedefi: {}", target)),
+        }
     }
 
     pub fn append_message(&mut self, msg: &ChatMessage) -> Result<bool> {

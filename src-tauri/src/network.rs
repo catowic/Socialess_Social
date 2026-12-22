@@ -3,6 +3,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64URL, Engine as _};
 use chrono::Utc;
 use iroh::{endpoint::presets, Endpoint, EndpointAddr, SecretKey};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -17,6 +18,26 @@ use crate::storage::{
 };
 
 pub const ALPN: &[u8] = b"kordon-p2p/1.0";
+pub const SYNC_ALPN: &[u8] = b"kordon-sync/1.0";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+enum SyncRequest {
+    Push {
+        group_id: String,
+        encrypted_blob: String,
+    },
+    Pull {
+        group_id: String,
+        since_index: usize,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+enum SyncResponse {
+    Ack { total: usize },
+    Items { items: Vec<String>, next_index: usize },
+    Err(String),
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InviteTicket {
@@ -56,6 +77,32 @@ pub enum WireAction {
     },
     DirectMessage {
         ciphertext_b64: String,
+    },
+    FollowSync {
+        ciphertext_b64: String,
+    },
+    RoleSync {
+        ciphertext_b64: String,
+    },
+    FeedDelete {
+        ciphertext_b64: String,
+    },
+    FeedPin {
+        ciphertext_b64: String,
+    },
+    FeedEdit {
+        ciphertext_b64: String,
+    },
+    GroupMetaUpdate {
+        ciphertext_b64: String,
+    },
+    GroupMemberKick {
+        ciphertext_b64: String,
+    },
+    Typing {
+        group_id: String,
+        sender_id: String,
+        sender_name: String,
     },
 }
 
@@ -109,11 +156,76 @@ pub struct DmSyncPayload {
     pub timestamp: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FollowSyncPayload {
+    pub follower_id: String,
+    pub target_id: String,
+    pub following: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoleSyncPayload {
+    pub target_id: String,
+    pub role: String,
+    pub permissions: Vec<String>,
+    pub granted_by: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FeedDeletePayload {
+    pub item_id: String,
+    pub actor_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FeedPinPayload {
+    pub item_id: String,
+    pub pinned: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FeedEditPayload {
+    pub item_id: String,
+    pub content: String,
+    pub edited_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupMetaPayload {
+    pub group_id: String,
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupKickPayload {
+    pub group_id: String,
+    pub removed_node_id: String,
+    pub new_key_hex: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TypingEvent {
+    pub group_id: String,
+    pub sender_id: String,
+    pub sender_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupMemberStatus {
+    pub node_id: String,
+    pub nickname: String,
+    pub online: bool,
+    pub last_seen: String,
+    pub is_me: bool,
+}
+
 pub struct P2PNode {
     pub depo: Arc<Mutex<Depo>>,
     pub endpoint: Arc<RwLock<Option<Endpoint>>>,
     pub running: Arc<AtomicBool>,
     pub app: AppHandle,
+    pub peer_last_seen: Arc<RwLock<HashMap<String, i64>>>,
 }
 
 impl P2PNode {
@@ -148,6 +260,7 @@ impl P2PNode {
             endpoint: Arc::new(RwLock::new(Some(ep.clone()))),
             running: Arc::new(AtomicBool::new(true)),
             app,
+            peer_last_seen: Arc::new(RwLock::new(HashMap::new())),
         });
 
         let node_online = node.clone();
@@ -283,6 +396,10 @@ impl P2PNode {
             last_seen: Utc::now().to_rfc3339(),
         };
         {
+            let mut seen = self.peer_last_seen.write().await;
+            seen.insert(packet.handshake.sender_id.clone(), Utc::now().timestamp());
+        }
+        {
             let d = self.depo.lock().await;
             d.add_or_update_peer(&group.id, peer_info)?;
             let _ = d.upsert_remote_user(&packet.handshake.sender_id, &packet.handshake.sender_name);
@@ -416,6 +533,94 @@ impl P2PNode {
                     let _ = self.app.emit("new-dm", &dm);
                 }
             }
+            WireAction::FollowSync { ciphertext_b64 } => {
+                let plain = crypto::decrypt_message(&group.key_hex, &group.id, &ciphertext_b64)?;
+                let p: FollowSyncPayload = serde_json::from_slice(&plain)?;
+                {
+                    let d = self.depo.lock().await;
+                    let _ = d.apply_remote_follow(&p.follower_id, &p.target_id, p.following);
+                }
+                let _ = self.app.emit("users-updated", true);
+            }
+            WireAction::RoleSync { ciphertext_b64 } => {
+                let plain = crypto::decrypt_message(&group.key_hex, &group.id, &ciphertext_b64)?;
+                let p: RoleSyncPayload = serde_json::from_slice(&plain)?;
+                {
+                    let d = self.depo.lock().await;
+                    let _ = d.set_user_role(&p.target_id, &p.role, p.permissions, &p.granted_by);
+                }
+                let _ = self.app.emit("users-updated", true);
+            }
+            WireAction::FeedDelete { ciphertext_b64 } => {
+                let plain = crypto::decrypt_message(&group.key_hex, &group.id, &ciphertext_b64)?;
+                let p: FeedDeletePayload = serde_json::from_slice(&plain)?;
+                let deleted = {
+                    let d = self.depo.lock().await;
+                    d.apply_remote_delete(&p.item_id)?
+                };
+                if deleted {
+                    let _ = self.app.emit("feed-updated", true);
+                }
+            }
+            WireAction::FeedPin { ciphertext_b64 } => {
+                let plain = crypto::decrypt_message(&group.key_hex, &group.id, &ciphertext_b64)?;
+                let p: FeedPinPayload = serde_json::from_slice(&plain)?;
+                let updated = {
+                    let d = self.depo.lock().await;
+                    d.apply_remote_pin(&p.item_id, p.pinned)?
+                };
+                if let Some(it) = updated {
+                    let _ = self.app.emit("feed-updated", &it);
+                }
+            }
+            WireAction::FeedEdit { ciphertext_b64 } => {
+                let plain = crypto::decrypt_message(&group.key_hex, &group.id, &ciphertext_b64)?;
+                let p: FeedEditPayload = serde_json::from_slice(&plain)?;
+                let updated = {
+                    let d = self.depo.lock().await;
+                    d.apply_remote_edit(&p.item_id, &p.content, &p.edited_at)?
+                };
+                if let Some(it) = updated {
+                    let _ = self.app.emit("feed-updated", &it);
+                }
+            }
+            WireAction::GroupMetaUpdate { ciphertext_b64 } => {
+                let plain = crypto::decrypt_message(&group.key_hex, &group.id, &ciphertext_b64)?;
+                let p: GroupMetaPayload = serde_json::from_slice(&plain)?;
+                {
+                    let d = self.depo.lock().await;
+                    let _ = d.update_group_info(&p.group_id, &p.name, &p.description);
+                }
+                let _ = self.app.emit("groups-updated", &group.id);
+            }
+            WireAction::GroupMemberKick { ciphertext_b64 } => {
+                let plain = crypto::decrypt_message(&group.key_hex, &group.id, &ciphertext_b64)?;
+                let p: GroupKickPayload = serde_json::from_slice(&plain)?;
+                {
+                    let d = self.depo.lock().await;
+                    let _ = d.apply_remote_key_rotation(
+                        &p.group_id,
+                        &p.new_key_hex,
+                        &p.removed_node_id,
+                        &my_id,
+                    );
+                }
+                let _ = self.app.emit("groups-updated", &group.id);
+            }
+            WireAction::Typing {
+                group_id,
+                sender_id,
+                sender_name,
+            } => {
+                let _ = self.app.emit(
+                    "peer-typing",
+                    TypingEvent {
+                        group_id,
+                        sender_id,
+                        sender_name,
+                    },
+                );
+            }
         }
 
         let ack = WireAck {
@@ -537,7 +742,27 @@ impl P2PNode {
         let Ok(ciphertext_b64) = crypto::encrypt_message(&group.key_hex, &group.id, &plain) else {
             return;
         };
-        let action = WireAction::FeedPublish { ciphertext_b64 };
+        let action = WireAction::FeedPublish {
+            ciphertext_b64: ciphertext_b64.clone(),
+        };
+
+        // Çevrimdışı eşler için yapılandırılmış kordon-server varsa şifreli paketi yedekle
+        let sync_addr = {
+            let d = self.depo.lock().await;
+            d.load_sync_config()
+                .ok()
+                .map(|c| c.server_addr_json)
+                .unwrap_or_default()
+        };
+        if !sync_addr.trim().is_empty() {
+            if let Some(ep) = self.endpoint.read().await.clone() {
+                let gid = group.id.clone();
+                let blob = ciphertext_b64;
+                tokio::spawn(async move {
+                    let _ = push_blob_to_sync_server(&ep, &sync_addr, &gid, &blob).await;
+                });
+            }
+        }
 
         for peer in group.peers.clone() {
             if peer.node_id == my_node_id {
@@ -770,6 +995,308 @@ impl P2PNode {
         };
         send_to_peer_with_ep(&ep, group, peer, &my_id, &my_name, action).await
     }
+
+    pub async fn send_group_encrypted_json<T: Serialize>(
+        &self,
+        group_id: &str,
+        payload: &T,
+        make_action: fn(String) -> WireAction,
+    ) {
+        let Some(my_node_id) = self.node_id_string().await else {
+            return;
+        };
+        let (group_opt, my_name) = {
+            let d = self.depo.lock().await;
+            let g = d.get_group(group_id).ok().flatten();
+            let id = d.load_or_create_identity().ok();
+            (g, id.map(|i| i.nickname).unwrap_or_default())
+        };
+        let Some(group) = group_opt else {
+            return;
+        };
+        let Ok(plain) = serde_json::to_vec(payload) else {
+            return;
+        };
+        let Ok(ciphertext_b64) = crypto::encrypt_message(&group.key_hex, &group.id, &plain) else {
+            return;
+        };
+        let action = make_action(ciphertext_b64);
+        for peer in group.peers.clone() {
+            if peer.node_id == my_node_id {
+                continue;
+            }
+            let ep_opt = self.endpoint.read().await.clone();
+            let grp = group.clone();
+            let act = action.clone();
+            let my_id_c = my_node_id.clone();
+            let my_name_c = my_name.clone();
+            tokio::spawn(async move {
+                if let Some(ep) = ep_opt {
+                    let _ = send_to_peer_with_ep(&ep, &grp, &peer, &my_id_c, &my_name_c, act).await;
+                }
+            });
+        }
+    }
+
+    pub async fn broadcast_follow(&self, payload: &FollowSyncPayload) {
+        self.broadcast_encrypted_json(payload, |c| WireAction::FollowSync { ciphertext_b64: c })
+            .await;
+    }
+
+    pub async fn broadcast_role(&self, payload: &RoleSyncPayload) {
+        self.broadcast_encrypted_json(payload, |c| WireAction::RoleSync { ciphertext_b64: c })
+            .await;
+    }
+
+    pub async fn send_group_delete(&self, group_id: &str, payload: &FeedDeletePayload) {
+        if group_id.is_empty() {
+            self.broadcast_encrypted_json(payload, |c| WireAction::FeedDelete { ciphertext_b64: c })
+                .await;
+        } else {
+            self.send_group_encrypted_json(group_id, payload, |c| WireAction::FeedDelete {
+                ciphertext_b64: c,
+            })
+            .await;
+        }
+    }
+
+    pub async fn send_group_pin(&self, group_id: &str, payload: &FeedPinPayload) {
+        if group_id.is_empty() {
+            self.broadcast_encrypted_json(payload, |c| WireAction::FeedPin { ciphertext_b64: c })
+                .await;
+        } else {
+            self.send_group_encrypted_json(group_id, payload, |c| WireAction::FeedPin {
+                ciphertext_b64: c,
+            })
+            .await;
+        }
+    }
+
+    pub async fn send_group_edit(&self, group_id: &str, payload: &FeedEditPayload) {
+        if group_id.is_empty() {
+            self.broadcast_encrypted_json(payload, |c| WireAction::FeedEdit { ciphertext_b64: c })
+                .await;
+        } else {
+            self.send_group_encrypted_json(group_id, payload, |c| WireAction::FeedEdit {
+                ciphertext_b64: c,
+            })
+            .await;
+        }
+    }
+
+    pub async fn send_group_meta(&self, group_id: &str, payload: &GroupMetaPayload) {
+        self.send_group_encrypted_json(group_id, payload, |c| WireAction::GroupMetaUpdate {
+            ciphertext_b64: c,
+        })
+        .await;
+    }
+
+    pub async fn notify_kick_with_old_key(
+        &self,
+        group: &Group,
+        old_key_hex: &str,
+        removed_node_id: &str,
+    ) {
+        let Some(my_node_id) = self.node_id_string().await else {
+            return;
+        };
+        let my_name = {
+            let d = self.depo.lock().await;
+            d.load_or_create_identity()
+                .map(|i| i.nickname)
+                .unwrap_or_default()
+        };
+        let payload = GroupKickPayload {
+            group_id: group.id.clone(),
+            removed_node_id: removed_node_id.to_string(),
+            new_key_hex: group.key_hex.clone(),
+        };
+        let Ok(plain) = serde_json::to_vec(&payload) else {
+            return;
+        };
+        let Ok(ciphertext_b64) = crypto::encrypt_message(old_key_hex, &group.id, &plain) else {
+            return;
+        };
+        let mut old_key_group = group.clone();
+        old_key_group.key_hex = old_key_hex.to_string();
+        let action = WireAction::GroupMemberKick { ciphertext_b64 };
+
+        for peer in group.peers.clone() {
+            if peer.node_id == my_node_id {
+                continue;
+            }
+            let ep_opt = self.endpoint.read().await.clone();
+            let grp = old_key_group.clone();
+            let act = action.clone();
+            let my_id_c = my_node_id.clone();
+            let my_name_c = my_name.clone();
+            tokio::spawn(async move {
+                if let Some(ep) = ep_opt {
+                    let _ = send_to_peer_with_ep(&ep, &grp, &peer, &my_id_c, &my_name_c, act).await;
+                }
+            });
+        }
+    }
+
+    pub async fn send_typing(&self, group_id: &str) {
+        let Some(my_node_id) = self.node_id_string().await else {
+            return;
+        };
+        let (group_opt, my_name) = {
+            let d = self.depo.lock().await;
+            let g = d.get_group(group_id).ok().flatten();
+            let id = d.load_or_create_identity().ok();
+            (g, id.map(|i| i.nickname).unwrap_or_default())
+        };
+        let Some(group) = group_opt else {
+            return;
+        };
+        let action = WireAction::Typing {
+            group_id: group.id.clone(),
+            sender_id: my_node_id.clone(),
+            sender_name: my_name.clone(),
+        };
+        for peer in group.peers.clone() {
+            if peer.node_id == my_node_id {
+                continue;
+            }
+            let ep_opt = self.endpoint.read().await.clone();
+            let grp = group.clone();
+            let act = action.clone();
+            let my_id_c = my_node_id.clone();
+            let my_name_c = my_name.clone();
+            tokio::spawn(async move {
+                if let Some(ep) = ep_opt {
+                    let _ = send_to_peer_with_ep(&ep, &grp, &peer, &my_id_c, &my_name_c, act).await;
+                }
+            });
+        }
+    }
+
+    pub async fn get_group_members(&self, group_id: &str) -> Result<Vec<GroupMemberStatus>> {
+        let my_id = self.node_id_string().await.unwrap_or_else(|| "local".into());
+        let (group, my_name) = {
+            let d = self.depo.lock().await;
+            let id = d.load_or_create_identity()?;
+            let g = d
+                .get_group(group_id)?
+                .ok_or_else(|| anyhow!("Grup bulunamadı"))?;
+            (g, id.nickname)
+        };
+        let seen_map = self.peer_last_seen.read().await;
+        let now = Utc::now().timestamp();
+
+        let mut out = vec![GroupMemberStatus {
+            node_id: my_id.clone(),
+            nickname: my_name,
+            online: true,
+            last_seen: Utc::now().to_rfc3339(),
+            is_me: true,
+        }];
+
+        for peer in group.peers {
+            if peer.node_id == my_id {
+                continue;
+            }
+            let is_online = seen_map
+                .get(&peer.node_id)
+                .map(|ts| now - *ts <= 180)
+                .unwrap_or(false);
+            out.push(GroupMemberStatus {
+                node_id: peer.node_id,
+                nickname: peer.nickname,
+                online: is_online,
+                last_seen: peer.last_seen,
+                is_me: false,
+            });
+        }
+        Ok(out)
+    }
+
+    pub async fn sync_with_server(&self) -> Result<usize> {
+        let ep = {
+            let guard = self.endpoint.read().await;
+            guard
+                .clone()
+                .ok_or_else(|| anyhow!("P2P uç noktası hazır değil"))?
+        };
+        let (mut cfg, groups) = {
+            let d = self.depo.lock().await;
+            (d.load_sync_config()?, d.load_groups()?)
+        };
+        if cfg.server_addr_json.trim().is_empty() {
+            return Err(anyhow!("Önce bir kordon-server adresi kaydetmelisin."));
+        }
+        let server_addr: EndpointAddr = serde_json::from_str(cfg.server_addr_json.trim())
+            .context("Geçersiz kordon-server adresi (JSON formatında olmalı)")?;
+
+        let mut total_new = 0usize;
+        for group in groups {
+            let since = *cfg.cursors.get(&group.id).unwrap_or(&0);
+            let conn = timeout(Duration::from_secs(10), ep.connect(server_addr.clone(), SYNC_ALPN))
+                .await
+                .map_err(|_| anyhow!("kordon-server bağlantısı zaman aşımına uğradı"))??;
+            let (mut send, mut recv) = conn.open_bi().await?;
+            let req = SyncRequest::Pull {
+                group_id: group.id.clone(),
+                since_index: since,
+            };
+            write_framed(&mut send, &serde_json::to_vec(&req)?).await?;
+            let _ = send.finish();
+
+            let resp_bytes = timeout(Duration::from_secs(8), read_framed(&mut recv))
+                .await
+                .map_err(|_| anyhow!("kordon-server yanıtı zaman aşımına uğradı"))??;
+            let resp: SyncResponse = serde_json::from_slice(&resp_bytes)?;
+            if let SyncResponse::Items { items, next_index } = resp {
+                for blob in items {
+                    if let Ok(plain) = crypto::decrypt_message(&group.key_hex, &group.id, &blob) {
+                        if let Ok(mut item) = serde_json::from_slice::<FeedItem>(&plain) {
+                            item.group_id = group.id.clone();
+                            let inserted = {
+                                let mut d = self.depo.lock().await;
+                                d.append_feed_item(&item).unwrap_or(false)
+                            };
+                            if inserted {
+                                total_new += 1;
+                            }
+                        }
+                    }
+                }
+                cfg.cursors.insert(group.id.clone(), next_index);
+            }
+        }
+
+        {
+            let d = self.depo.lock().await;
+            d.save_sync_config(&cfg)?;
+        }
+        if total_new > 0 {
+            let _ = self.app.emit("feed-updated", true);
+        }
+        Ok(total_new)
+    }
+}
+
+async fn push_blob_to_sync_server(
+    ep: &Endpoint,
+    server_addr_json: &str,
+    group_id: &str,
+    encrypted_blob: &str,
+) -> Result<()> {
+    let server_addr: EndpointAddr = serde_json::from_str(server_addr_json.trim())?;
+    let conn = timeout(Duration::from_secs(8), ep.connect(server_addr, SYNC_ALPN))
+        .await
+        .map_err(|_| anyhow!("Sync sunucusu zaman aşımı"))??;
+    let (mut send, mut recv) = conn.open_bi().await?;
+    let req = SyncRequest::Push {
+        group_id: group_id.to_string(),
+        encrypted_blob: encrypted_blob.to_string(),
+    };
+    write_framed(&mut send, &serde_json::to_vec(&req)?).await?;
+    let _ = send.finish();
+    let _ = timeout(Duration::from_secs(5), read_framed(&mut recv)).await;
+    Ok(())
 }
 
 async fn send_to_peer_with_ep(
