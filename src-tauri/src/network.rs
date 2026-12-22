@@ -9,7 +9,7 @@ use std::sync::{
     Arc,
 };
 use tauri::{AppHandle, Emitter};
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{mpsc, Mutex, RwLock};
 use tokio::time::{timeout, Duration};
 
 use crate::crypto;
@@ -19,6 +19,7 @@ use crate::storage::{
 
 pub const ALPN: &[u8] = b"kordon-p2p/1.0";
 pub const SYNC_ALPN: &[u8] = b"kordon-sync/1.0";
+pub const VOICE_ALPN: &[u8] = b"kordon-voice/1.0";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 enum SyncRequest {
@@ -103,6 +104,9 @@ pub enum WireAction {
         group_id: String,
         sender_id: String,
         sender_name: String,
+    },
+    VoiceState {
+        ciphertext_b64: String,
     },
 }
 
@@ -220,12 +224,48 @@ pub struct GroupMemberStatus {
     pub is_me: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoiceParticipant {
+    pub node_id: String,
+    pub nickname: String,
+    pub muted: bool,
+    pub deafened: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoiceStatePayload {
+    pub group_id: String,
+    pub node_id: String,
+    pub nickname: String,
+    pub joined: bool,
+    pub muted: bool,
+    pub deafened: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoiceAudioEvent {
+    pub group_id: String,
+    pub sender_id: String,
+    pub sender_name: String,
+    pub pcm_b64: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct VoiceSnapshot {
+    pub active_group_id: Option<String>,
+    pub muted: bool,
+    pub deafened: bool,
+    pub rooms: HashMap<String, Vec<VoiceParticipant>>,
+}
+
 pub struct P2PNode {
     pub depo: Arc<Mutex<Depo>>,
     pub endpoint: Arc<RwLock<Option<Endpoint>>>,
     pub running: Arc<AtomicBool>,
     pub app: AppHandle,
     pub peer_last_seen: Arc<RwLock<HashMap<String, i64>>>,
+    pub voice_state: Arc<RwLock<VoiceSnapshot>>,
+    pub voice_senders: Arc<RwLock<HashMap<String, mpsc::Sender<String>>>>,
 }
 
 impl P2PNode {
@@ -245,7 +285,7 @@ impl P2PNode {
 
         let ep = Endpoint::builder(presets::N0)
             .secret_key(secret_key)
-            .alpns(vec![ALPN.to_vec()])
+            .alpns(vec![ALPN.to_vec(), VOICE_ALPN.to_vec()])
             .bind()
             .await
             .context("Iroh P2P uç noktası başlatılamadı")?;
@@ -261,6 +301,8 @@ impl P2PNode {
             running: Arc::new(AtomicBool::new(true)),
             app,
             peer_last_seen: Arc::new(RwLock::new(HashMap::new())),
+            voice_state: Arc::new(RwLock::new(VoiceSnapshot::default())),
+            voice_senders: Arc::new(RwLock::new(HashMap::new())),
         });
 
         let node_online = node.clone();
@@ -340,6 +382,10 @@ impl P2PNode {
             .await
             .map_err(|_| anyhow!("El sıkışma zaman aşımı"))??;
 
+        if conn.alpn() == VOICE_ALPN {
+            return self.handle_voice_incoming(conn).await;
+        }
+
         let (mut send, mut recv) = timeout(Duration::from_secs(5), conn.accept_bi())
             .await
             .map_err(|_| anyhow!("Stream açma zaman aşımı"))??;
@@ -401,7 +447,7 @@ impl P2PNode {
         }
         {
             let d = self.depo.lock().await;
-            d.add_or_update_peer(&group.id, peer_info)?;
+            d.add_or_update_peer(&group.id, peer_info.clone())?;
             let _ = d.upsert_remote_user(&packet.handshake.sender_id, &packet.handshake.sender_name);
         }
 
@@ -620,6 +666,29 @@ impl P2PNode {
                         sender_name,
                     },
                 );
+            }
+            WireAction::VoiceState { ciphertext_b64 } => {
+                let plain = crypto::decrypt_message(&group.key_hex, &group.id, &ciphertext_b64)?;
+                let p: VoiceStatePayload = serde_json::from_slice(&plain)?;
+                let should_connect = {
+                    let mut vs = self.voice_state.write().await;
+                    let room = vs.rooms.entry(group.id.clone()).or_default();
+                    room.retain(|u| u.node_id != p.node_id);
+                    if p.joined {
+                        room.push(VoiceParticipant {
+                            node_id: p.node_id.clone(),
+                            nickname: p.nickname.clone(),
+                            muted: p.muted,
+                            deafened: p.deafened,
+                        });
+                    }
+                    let snap = vs.clone();
+                    let _ = self.app.emit("voice-state-updated", &snap);
+                    p.joined && vs.active_group_id.as_deref() == Some(group.id.as_str())
+                };
+                if should_connect {
+                    self.ensure_voice_stream_to_peer(&group, &peer_info).await;
+                }
             }
         }
 
@@ -1275,6 +1344,329 @@ impl P2PNode {
             let _ = self.app.emit("feed-updated", true);
         }
         Ok(total_new)
+    }
+
+    async fn handle_voice_incoming(&self, conn: iroh::endpoint::Connection) -> Result<()> {
+        let mut recv = timeout(Duration::from_secs(8), conn.accept_uni())
+            .await
+            .map_err(|_| anyhow!("Ses akışı açma zaman aşımı"))??;
+
+        let hs_bytes = timeout(Duration::from_secs(5), read_framed(&mut recv))
+            .await
+            .map_err(|_| anyhow!("Ses el sıkışması zaman aşımı"))??;
+        let hs: Handshake = serde_json::from_slice(&hs_bytes)?;
+
+        let group = {
+            let d = self.depo.lock().await;
+            d.get_group(&hs.group_id)?
+        }
+        .ok_or_else(|| anyhow!("Ses kanalı: bilinmeyen grup"))?;
+
+        if !crypto::verify_auth_hmac(
+            &group.key_hex,
+            &hs.group_id,
+            &hs.nonce_hex,
+            &hs.sender_id,
+            &hs.hmac_hex,
+        ) {
+            return Err(anyhow!("Ses kanalı anahtar doğrulaması başarısız"));
+        }
+
+        loop {
+            if !self.running.load(Ordering::SeqCst) {
+                break;
+            }
+            let frame_bytes = match read_framed(&mut recv).await {
+                Ok(b) => b,
+                Err(_) => break,
+            };
+            let enc_str = match String::from_utf8(frame_bytes) {
+                Ok(s) => s,
+                Err(_) => continue,
+            };
+
+            let (in_same_room, deafened) = {
+                let vs = self.voice_state.read().await;
+                (
+                    vs.active_group_id.as_deref() == Some(group.id.as_str()),
+                    vs.deafened,
+                )
+            };
+            if !in_same_room || deafened {
+                continue;
+            }
+
+            if let Ok(plain) = crypto::decrypt_message(&group.key_hex, &group.id, &enc_str) {
+                if let Ok(pcm_b64) = String::from_utf8(plain) {
+                    let _ = self.app.emit(
+                        "voice-audio",
+                        VoiceAudioEvent {
+                            group_id: group.id.clone(),
+                            sender_id: hs.sender_id.clone(),
+                            sender_name: hs.sender_name.clone(),
+                            pcm_b64,
+                        },
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn ensure_voice_stream_to_peer(&self, group: &Group, peer: &PeerInfo) {
+        let Some(my_id) = self.node_id_string().await else {
+            return;
+        };
+        if peer.node_id == my_id {
+            return;
+        }
+        {
+            let senders = self.voice_senders.read().await;
+            if senders.contains_key(&peer.node_id) {
+                return;
+            }
+        }
+        let Some(ep) = self.endpoint.read().await.clone() else {
+            return;
+        };
+        let my_name = {
+            let d = self.depo.lock().await;
+            d.load_or_create_identity()
+                .map(|i| i.nickname)
+                .unwrap_or_default()
+        };
+
+        let (tx, mut rx) = mpsc::channel::<String>(8);
+        {
+            let mut senders = self.voice_senders.write().await;
+            senders.insert(peer.node_id.clone(), tx);
+        }
+
+        let peer_c = peer.clone();
+        let group_c = group.clone();
+        let senders_arc = self.voice_senders.clone();
+        tokio::spawn(async move {
+            let res: Result<()> = async {
+                let peer_addr: EndpointAddr = serde_json::from_str(&peer_c.addr_json)?;
+                let conn = timeout(Duration::from_secs(10), ep.connect(peer_addr, VOICE_ALPN))
+                    .await
+                    .map_err(|_| anyhow!("Ses bağlantısı zaman aşımı"))??;
+                let mut send = conn.open_uni().await?;
+
+                let nonce_hex = crypto::generate_nonce_hex(16);
+                let hmac_hex =
+                    crypto::compute_auth_hmac(&group_c.key_hex, &group_c.id, &nonce_hex, &my_id)?;
+                let hs = Handshake {
+                    group_id: group_c.id.clone(),
+                    sender_id: my_id.clone(),
+                    sender_name: my_name.clone(),
+                    sender_addr_json: serde_json::to_string(&ep.addr())?,
+                    nonce_hex,
+                    hmac_hex,
+                };
+                write_framed(&mut send, &serde_json::to_vec(&hs)?).await?;
+
+                while let Some(enc_frame) = rx.recv().await {
+                    if write_framed(&mut send, enc_frame.as_bytes()).await.is_err() {
+                        break;
+                    }
+                }
+                let _ = send.finish();
+                Ok(())
+            }
+            .await;
+
+            if res.is_err() {
+                let mut senders = senders_arc.write().await;
+                senders.remove(&peer_c.node_id);
+            }
+        });
+    }
+
+    pub async fn get_voice_state(&self) -> VoiceSnapshot {
+        self.voice_state.read().await.clone()
+    }
+
+    pub async fn join_voice_channel(&self, group_id: &str) -> Result<VoiceSnapshot> {
+        let my_id = self
+            .node_id_string()
+            .await
+            .unwrap_or_else(|| "local".into());
+        let (group, my_name) = {
+            let d = self.depo.lock().await;
+            let id = d.load_or_create_identity()?;
+            let g = d
+                .get_group(group_id)?
+                .ok_or_else(|| anyhow!("Ses kanalı için grup bulunamadı"))?;
+            (g, id.nickname)
+        };
+
+        // Önceki sesli odadan çık
+        let prev_group = { self.voice_state.read().await.active_group_id.clone() };
+        if let Some(prev) = prev_group {
+            if prev != group.id {
+                let _ = self.leave_voice_channel().await;
+            }
+        }
+
+        let snap = {
+            let mut vs = self.voice_state.write().await;
+            vs.active_group_id = Some(group.id.clone());
+            let muted = vs.muted;
+            let deafened = vs.deafened;
+            let room = vs.rooms.entry(group.id.clone()).or_default();
+            room.retain(|u| u.node_id != my_id);
+            room.push(VoiceParticipant {
+                node_id: my_id.clone(),
+                nickname: my_name.clone(),
+                muted,
+                deafened,
+            });
+            vs.clone()
+        };
+
+        let _ = self.app.emit("voice-state-updated", &snap);
+
+        let payload = VoiceStatePayload {
+            group_id: group.id.clone(),
+            node_id: my_id,
+            nickname: my_name,
+            joined: true,
+            muted: snap.muted,
+            deafened: snap.deafened,
+        };
+        self.send_group_encrypted_json(&group.id, &payload, |c| WireAction::VoiceState {
+            ciphertext_b64: c,
+        })
+        .await;
+
+        for peer in &group.peers {
+            self.ensure_voice_stream_to_peer(&group, peer).await;
+        }
+
+        Ok(snap)
+    }
+
+    pub async fn leave_voice_channel(&self) -> Result<VoiceSnapshot> {
+        let my_id = self
+            .node_id_string()
+            .await
+            .unwrap_or_else(|| "local".into());
+        let my_name = {
+            let d = self.depo.lock().await;
+            d.load_or_create_identity()
+                .map(|i| i.nickname)
+                .unwrap_or_default()
+        };
+
+        {
+            let mut senders = self.voice_senders.write().await;
+            senders.clear();
+        }
+
+        let (left_group_id, snap) = {
+            let mut vs = self.voice_state.write().await;
+            let prev = vs.active_group_id.take();
+            if let Some(ref gid) = prev {
+                if let Some(room) = vs.rooms.get_mut(gid) {
+                    room.retain(|u| u.node_id != my_id);
+                }
+            }
+            (prev, vs.clone())
+        };
+
+        let _ = self.app.emit("voice-state-updated", &snap);
+
+        if let Some(gid) = left_group_id {
+            let payload = VoiceStatePayload {
+                group_id: gid.clone(),
+                node_id: my_id,
+                nickname: my_name,
+                joined: false,
+                muted: snap.muted,
+                deafened: snap.deafened,
+            };
+            self.send_group_encrypted_json(&gid, &payload, |c| WireAction::VoiceState {
+                ciphertext_b64: c,
+            })
+            .await;
+        }
+
+        Ok(snap)
+    }
+
+    pub async fn set_voice_mute_deafen(&self, muted: bool, deafened: bool) -> Result<VoiceSnapshot> {
+        let my_id = self
+            .node_id_string()
+            .await
+            .unwrap_or_else(|| "local".into());
+        let my_name = {
+            let d = self.depo.lock().await;
+            d.load_or_create_identity()
+                .map(|i| i.nickname)
+                .unwrap_or_default()
+        };
+
+        let (active_gid, snap) = {
+            let mut vs = self.voice_state.write().await;
+            vs.muted = muted;
+            vs.deafened = deafened;
+            let active = vs.active_group_id.clone();
+            if let Some(ref gid) = active {
+                if let Some(room) = vs.rooms.get_mut(gid) {
+                    if let Some(me) = room.iter_mut().find(|u| u.node_id == my_id) {
+                        me.muted = muted;
+                        me.deafened = deafened;
+                    }
+                }
+            }
+            (active, vs.clone())
+        };
+
+        let _ = self.app.emit("voice-state-updated", &snap);
+
+        if let Some(gid) = active_gid {
+            let payload = VoiceStatePayload {
+                group_id: gid.clone(),
+                node_id: my_id,
+                nickname: my_name,
+                joined: true,
+                muted,
+                deafened,
+            };
+            self.send_group_encrypted_json(&gid, &payload, |c| WireAction::VoiceState {
+                ciphertext_b64: c,
+            })
+            .await;
+        }
+
+        Ok(snap)
+    }
+
+    pub async fn send_voice_frame(&self, group_id: &str, pcm_b64: &str) -> Result<()> {
+        let (active_ok, muted) = {
+            let vs = self.voice_state.read().await;
+            (vs.active_group_id.as_deref() == Some(group_id), vs.muted)
+        };
+        if !active_ok || muted {
+            return Ok(());
+        }
+
+        let group = {
+            let d = self.depo.lock().await;
+            d.get_group(group_id)?
+        }
+        .ok_or_else(|| anyhow!("Ses grubu bulunamadı"))?;
+
+        let enc = crypto::encrypt_message(&group.key_hex, &group.id, pcm_b64.as_bytes())?;
+        let senders: Vec<mpsc::Sender<String>> = {
+            let map = self.voice_senders.read().await;
+            map.values().cloned().collect()
+        };
+        for tx in senders {
+            let _ = tx.try_send(enc.clone());
+        }
+        Ok(())
     }
 }
 

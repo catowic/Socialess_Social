@@ -36,8 +36,15 @@ import {
   VolumeX,
   LogOut,
   UserMinus,
+  Mic,
+  MicOff,
+  Headphones,
+  HeadphoneOff,
+  PhoneCall,
+  PhoneOff,
 } from "lucide-react";
 import { CommentThreadFeed, type ThreadPostItem } from "./components/ui/comment-thread";
+import { VoiceEngine } from "./utils/voiceEngine";
 import "./App.css";
 
 interface PeerInfo {
@@ -84,6 +91,27 @@ interface TypingEvent {
   group_id: string;
   sender_id: string;
   sender_name: string;
+}
+
+interface VoiceParticipant {
+  node_id: string;
+  nickname: string;
+  muted: boolean;
+  deafened: boolean;
+}
+
+interface VoiceSnapshot {
+  active_group_id: string | null;
+  muted: boolean;
+  deafened: boolean;
+  rooms: Record<string, VoiceParticipant[]>;
+}
+
+interface VoiceAudioEvent {
+  group_id: string;
+  sender_id: string;
+  sender_name: string;
+  pcm_b64: string;
 }
 
 interface DirectMessage {
@@ -237,6 +265,23 @@ export default function App() {
   });
   const soundEnabledRef = useRef<boolean>(soundEnabled);
   soundEnabledRef.current = soundEnabled;
+
+  // P2P Voice Chat State
+  const voiceEngineRef = useRef<VoiceEngine | null>(null);
+  const [voiceState, setVoiceState] = useState<VoiceSnapshot>({
+    active_group_id: null,
+    muted: false,
+    deafened: false,
+    rooms: {},
+  });
+  const voiceStateRef = useRef<VoiceSnapshot>(voiceState);
+  voiceStateRef.current = voiceState;
+  const [voiceLoopback, setVoiceLoopback] = useState(false);
+  const voiceLoopbackRef = useRef(false);
+  voiceLoopbackRef.current = voiceLoopback;
+  const [speakingPeers, setSpeakingPeers] = useState<Record<string, number>>({});
+  const myNodeIdRef = useRef<string>("");
+  myNodeIdRef.current = status?.node_id ?? "";
 
   // DM State
   const [dmPeerId, setDmPeerId] = useState<string | null>(null);
@@ -450,6 +495,18 @@ export default function App() {
         },
       }));
     });
+    const u10 = listen<VoiceSnapshot>("voice-state-updated", (ev) => {
+      setVoiceState(ev.payload);
+    });
+    const u11 = listen<VoiceAudioEvent>("voice-audio", (ev) => {
+      const { sender_id, pcm_b64 } = ev.payload;
+      if (voiceStateRef.current.deafened) return;
+      if (!voiceEngineRef.current) voiceEngineRef.current = new VoiceEngine();
+      voiceEngineRef.current.playRemotePcm(sender_id, pcm_b64);
+      setSpeakingPeers((prev) => ({ ...prev, [sender_id]: Date.now() }));
+    });
+
+    invoke<VoiceSnapshot>("get_voice_state").then(setVoiceState).catch(() => {});
 
     const typingCleanup = window.setInterval(() => {
       const now = Date.now();
@@ -466,10 +523,20 @@ export default function App() {
         }
         return changed ? next : prev;
       });
-    }, 1500);
+      setSpeakingPeers((prev) => {
+        let changed = false;
+        const next: Record<string, number> = {};
+        for (const [uid, ts] of Object.entries(prev)) {
+          if (now - ts < 500) next[uid] = ts;
+          else changed = true;
+        }
+        return changed ? next : prev;
+      });
+    }, 450);
 
     return () => {
       window.clearInterval(typingCleanup);
+      voiceEngineRef.current?.dispose();
       u1.then((f) => f());
       u3.then((f) => f());
       u4.then((f) => f());
@@ -478,6 +545,8 @@ export default function App() {
       u7.then((f) => f());
       u8.then((f) => f());
       u9.then((f) => f());
+      u10.then((f) => f());
+      u11.then((f) => f());
     };
   }, []);
 
@@ -698,6 +767,72 @@ export default function App() {
       }
       return next;
     });
+  };
+
+  const handleJoinVoice = async (groupId: string) => {
+    try {
+      if (!voiceEngineRef.current) voiceEngineRef.current = new VoiceEngine();
+      await voiceEngineRef.current.startCapture((pcmB64, speaking) => {
+        if (speaking && !voiceStateRef.current.muted) {
+          const myId = myNodeIdRef.current;
+          if (myId) {
+            setSpeakingPeers((prev) => ({ ...prev, [myId]: Date.now() }));
+          }
+          if (pcmB64) {
+            invoke("send_voice_frame", { groupId, pcmB64 }).catch(() => {});
+            if (voiceLoopbackRef.current && !voiceStateRef.current.deafened) {
+              voiceEngineRef.current?.playRemotePcm("self-loopback", pcmB64);
+            }
+          }
+        }
+      });
+      const snap = await invoke<VoiceSnapshot>("join_voice_channel", { groupId });
+      setVoiceState(snap);
+      notify("Sesli odaya bağlandın (Uçtan uca şifreli P2P)");
+    } catch (e) {
+      voiceEngineRef.current?.stopCapture();
+      notify(`Sesli oda hatası: ${String(e)}`);
+    }
+  };
+
+  const handleLeaveVoice = async () => {
+    try {
+      voiceEngineRef.current?.stopCapture();
+      voiceEngineRef.current?.closePlayback();
+      setVoiceLoopback(false);
+      const snap = await invoke<VoiceSnapshot>("leave_voice_channel");
+      setVoiceState(snap);
+      notify("Sesli odadan ayrıldın");
+    } catch (e) {
+      notify(String(e));
+    }
+  };
+
+  const handleToggleMute = async () => {
+    const nextMuted = !voiceState.muted;
+    try {
+      const snap = await invoke<VoiceSnapshot>("set_voice_mute_deafen", {
+        muted: nextMuted,
+        deafened: voiceState.deafened,
+      });
+      setVoiceState(snap);
+    } catch (e) {
+      notify(String(e));
+    }
+  };
+
+  const handleToggleDeafen = async () => {
+    const nextDeafened = !voiceState.deafened;
+    const nextMuted = nextDeafened ? true : voiceState.muted;
+    try {
+      const snap = await invoke<VoiceSnapshot>("set_voice_mute_deafen", {
+        muted: nextMuted,
+        deafened: nextDeafened,
+      });
+      setVoiceState(snap);
+    } catch (e) {
+      notify(String(e));
+    }
   };
 
   const handleAddComment = async (parentId: string, groupId: string, text: string) => {
@@ -1558,40 +1693,112 @@ export default function App() {
           </>
         )}
 
-        {/* GÖRÜNÜM 2: ÖZEL TWİT GRUBU AKIŞI (SADECE BU GRUBUN ÜYELERİ GÖRÜR) */}
+        {/* GÖRÜNÜM 2: ÖZEL TWİT GRUBU AKIŞI + P2P SESLİ ODA */}
         {mainView === "group" && activeGroup && (
-          <CommentThreadFeed
-            heading={`# ${activeGroup.name}`}
-            subtitleExtra={activeGroup.description || "Yalnızca bu grubun üyeleri görebilir"}
-            items={activeGroupPosts}
-            allComments={activeGroupComments}
-            currentUserId={status?.node_id}
-            currentUserName={status?.nickname ?? "Kullanıcı"}
-            currentUserAvatar={me?.avatar_url}
-            canComment={canComment}
-            isPrivileged={isPrivileged}
-            postKind={postKind}
-            postTitle={postTitle}
-            postContent={postContent}
-            postImageUrl={postImageUrl}
-            quotedPost={quotedPost}
-            onQuotePost={setQuotedPost}
-            onEditPost={handleEditPost}
-            typingUsers={Object.values(typingByGroup[activeGroup.id] || {}).map((t) => `@${t.name}`)}
-            onComposerTyping={() => handleComposerTyping(activeGroup.id)}
-            onChangeKind={setPostKind}
-            onChangeTitle={setPostTitle}
-            onChangeContent={setPostContent}
-            onChangeImageUrl={setPostImageUrl}
-            onPickImageFile={(file) => handleImageFile(file, setPostImageUrl)}
-            onPublish={() => handlePublishToGroup(activeGroup.id)}
-            onAddComment={handleAddComment}
-            onReact={handleReact}
-            onDelete={handleDeleteFeed}
-            onOpenProfile={openUserProfile}
-            renderAvatar={renderAvatarWithHover}
-            formatTime={formatTime}
-          />
+          <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+            <div className="voice-room-bar">
+              <div className="voice-room-left">
+                <div className="voice-room-title">
+                  <Headphones size={15} />
+                  <span>Sesli Oda</span>
+                  <span className="x-time">
+                    ({(voiceState.rooms[activeGroup.id] ?? []).length} kişi)
+                  </span>
+                </div>
+                <div className="voice-participants">
+                  {(voiceState.rooms[activeGroup.id] ?? []).length === 0 ? (
+                    <span className="x-time">Odada kimse yok — ilk katılan sen ol</span>
+                  ) : (
+                    (voiceState.rooms[activeGroup.id] ?? []).map((p) => {
+                      const isSpeaking = Boolean(speakingPeers[p.node_id]) && !p.muted;
+                      return (
+                        <span
+                          key={p.node_id}
+                          className={`voice-user-pill ${isSpeaking ? "speaking" : ""}`}
+                        >
+                          <span className={`voice-av ${isSpeaking ? "speaking" : ""}`}>
+                            {p.nickname.slice(0, 1).toUpperCase()}
+                          </span>
+                          <span>{p.nickname}</span>
+                          {p.muted && <MicOff size={11} color="#fca5a5" />}
+                          {p.deafened && <HeadphoneOff size={11} color="#fca5a5" />}
+                        </span>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              <div className="voice-room-actions">
+                {voiceState.active_group_id === activeGroup.id ? (
+                  <>
+                    <button
+                      className={`btn-secondary ${voiceState.muted ? "voice-btn-off" : ""}`}
+                      onClick={handleToggleMute}
+                      title={voiceState.muted ? "Mikrofonu Aç" : "Mikrofonu Kapat"}
+                    >
+                      {voiceState.muted ? <MicOff size={14} /> : <Mic size={14} />}
+                      {voiceState.muted ? "Susturuldu" : "Mikrofon"}
+                    </button>
+                    <button
+                      className={`btn-secondary ${voiceState.deafened ? "voice-btn-off" : ""}`}
+                      onClick={handleToggleDeafen}
+                      title={voiceState.deafened ? "Kulaklığı Aç" : "Sağırlaştır"}
+                    >
+                      {voiceState.deafened ? <HeadphoneOff size={14} /> : <Headphones size={14} />}
+                    </button>
+                    <button
+                      className={`btn-secondary ${voiceLoopback ? "voice-btn-test-on" : ""}`}
+                      onClick={() => setVoiceLoopback((v) => !v)}
+                      title="Mikrofon Testi: Kendi sesini geri duy"
+                    >
+                      Test {voiceLoopback ? "Açık" : ""}
+                    </button>
+                    <button className="voice-leave-btn" onClick={handleLeaveVoice} title="Sesli Odadan Ayrıl">
+                      <PhoneOff size={14} /> Ayrıl
+                    </button>
+                  </>
+                ) : (
+                  <button className="btn-primary" onClick={() => handleJoinVoice(activeGroup.id)}>
+                    <PhoneCall size={14} /> Sesliye Katıl
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <CommentThreadFeed
+              heading={`# ${activeGroup.name}`}
+              subtitleExtra={activeGroup.description || "Yalnızca bu grubun üyeleri görebilir"}
+              items={activeGroupPosts}
+              allComments={activeGroupComments}
+              currentUserId={status?.node_id}
+              currentUserName={status?.nickname ?? "Kullanıcı"}
+              currentUserAvatar={me?.avatar_url}
+              canComment={canComment}
+              isPrivileged={isPrivileged}
+              postKind={postKind}
+              postTitle={postTitle}
+              postContent={postContent}
+              postImageUrl={postImageUrl}
+              quotedPost={quotedPost}
+              onQuotePost={setQuotedPost}
+              onEditPost={handleEditPost}
+              typingUsers={Object.values(typingByGroup[activeGroup.id] || {}).map((t) => `@${t.name}`)}
+              onComposerTyping={() => handleComposerTyping(activeGroup.id)}
+              onChangeKind={setPostKind}
+              onChangeTitle={setPostTitle}
+              onChangeContent={setPostContent}
+              onChangeImageUrl={setPostImageUrl}
+              onPickImageFile={(file) => handleImageFile(file, setPostImageUrl)}
+              onPublish={() => handlePublishToGroup(activeGroup.id)}
+              onAddComment={handleAddComment}
+              onReact={handleReact}
+              onDelete={handleDeleteFeed}
+              onOpenProfile={openUserProfile}
+              renderAvatar={renderAvatarWithHover}
+              formatTime={formatTime}
+            />
+          </div>
         )}
 
         {/* GÖRÜNÜM 3: ÖZEL BİREBİR DM */}
@@ -2324,6 +2531,50 @@ export default function App() {
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Kalıcı Alt Ses Kontrol Çubuğu (Discord Tarzı — Sekme Değiştirsen Bile Bağlı Kalır) */}
+      {voiceState.active_group_id && (
+        <div className="voice-dock">
+          <button
+            className="voice-dock-info"
+            onClick={() => {
+              setActiveGroupId(voiceState.active_group_id);
+              setMainView("group");
+            }}
+          >
+            <span className="presence-dot online" />
+            <span>
+              Sesli Bağlı •{" "}
+              <strong>
+                #{groupNamesMap[voiceState.active_group_id] ?? "Grup"}
+              </strong>
+            </span>
+          </button>
+          <div className="voice-dock-controls">
+            <button
+              className={`voice-dock-btn ${voiceState.muted ? "off" : ""}`}
+              onClick={handleToggleMute}
+              title={voiceState.muted ? "Mikrofonu Aç" : "Mikrofonu Kapat"}
+            >
+              {voiceState.muted ? <MicOff size={14} /> : <Mic size={14} />}
+            </button>
+            <button
+              className={`voice-dock-btn ${voiceState.deafened ? "off" : ""}`}
+              onClick={handleToggleDeafen}
+              title={voiceState.deafened ? "Kulaklığı Aç" : "Sağırlaştır"}
+            >
+              {voiceState.deafened ? <HeadphoneOff size={14} /> : <Headphones size={14} />}
+            </button>
+            <button
+              className="voice-dock-btn leave"
+              onClick={handleLeaveVoice}
+              title="Sesli Odadan Ayrıl"
+            >
+              <PhoneOff size={14} />
+            </button>
           </div>
         </div>
       )}

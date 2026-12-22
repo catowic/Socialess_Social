@@ -51,6 +51,9 @@
 
 ## ✨ Özellikler
 
+- **Gerçek Zamanlı Şifreli P2P Sesli Sohbet (`kordon-voice/1.0`):**
+  - Merkezi ses sunucusu veya VPN olmadan, doğrudan Iroh QUIC üzerinden **ChaCha20-Poly1305 şifreli** grup sesli odaları.
+  - Tarayıcı donanım **yankı engelleme (AEC)**, **gürültü bastırma (NS)**, **VAD (konuşurken yeşil halka)**, **Sustur / Sağırlaştır**, **Mikrofon Testi** ve sekme değiştirsen bile bağlı kalan **Discord tarzı alt ses paneli**.
 - **Gizli Grup Twit Akışı (Twitter/X Mantığı):**
   - **Sadece Grup Üyelerine Özel:** Her twit, seçilen grubun 256-bit `ChaCha20-Poly1305` anahtarıyla şifrelenir ve **yalnızca o grubun eşlerine** iletilir; grupta olmayan hiç kimse twitleri göremez.
   - **Birleşik Ana Akış & Grup Sekmeleri:** Sol menüden belirli bir `#grup` seçerek yalnızca o grubun twit akışına girebilir veya **Ana Akış** üzerinden üyesi olduğunuz tüm grupların twitlerini `#GrupAdı` rozetleriyle birleşik takip edebilirsiniz.
@@ -171,6 +174,7 @@ p2p-chat-rs/
 | **DM** | `get_dms`, `send_dm` |
 | **Takip & Bildirim** | `list_users`, `toggle_follow`, `get_notifications`, `mark_notifications_read` |
 | **Sync & Depo** | `get_sync_config`, `set_sync_server`, `sync_now`, `get_storage_usage`, `cleanup_storage` |
+| **P2P Sesli Sohbet** | `get_voice_state`, `join_voice_channel`, `leave_voice_channel`, `set_voice_mute_deafen`, `send_voice_frame` |
 | **Yönetim & Test** | `set_user_role`, `get_audit_logs`, `get_dashboard_stats`, `trigger_test_bot_post` |
 | **Oto-Güncelleme** | `check_for_update`, `install_update` |
 

@@ -8,6 +8,7 @@ use chrono::Utc;
 use network::{
     FeedDeletePayload, FeedEditPayload, FeedPinPayload, FollowSyncPayload, GroupMemberStatus,
     GroupMetaPayload, P2PNode, ProfileSyncPayload, ReactionSyncPayload, RoleSyncPayload,
+    VoiceSnapshot,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -867,6 +868,58 @@ async fn cleanup_storage(state: State<'_, AppState>, target: String) -> Result<S
     d.cleanup_storage(&target).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+async fn get_voice_state(state: State<'_, AppState>) -> Result<VoiceSnapshot, String> {
+    Ok(state.node.get_voice_state().await)
+}
+
+#[tauri::command]
+async fn join_voice_channel(
+    state: State<'_, AppState>,
+    group_id: String,
+) -> Result<VoiceSnapshot, String> {
+    state
+        .node
+        .join_voice_channel(&group_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn leave_voice_channel(state: State<'_, AppState>) -> Result<VoiceSnapshot, String> {
+    state
+        .node
+        .leave_voice_channel()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn set_voice_mute_deafen(
+    state: State<'_, AppState>,
+    muted: bool,
+    deafened: bool,
+) -> Result<VoiceSnapshot, String> {
+    state
+        .node
+        .set_voice_mute_deafen(muted, deafened)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn send_voice_frame(
+    state: State<'_, AppState>,
+    group_id: String,
+    pcm_b64: String,
+) -> Result<(), String> {
+    state
+        .node
+        .send_voice_frame(&group_id, &pcm_b64)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let depo = Arc::new(Mutex::new(
@@ -925,6 +978,11 @@ pub fn run() {
             sync_now,
             get_storage_usage,
             cleanup_storage,
+            get_voice_state,
+            join_voice_channel,
+            leave_voice_channel,
+            set_voice_mute_deafen,
+            send_voice_frame,
         ])
         .build(tauri::generate_context!())
         .expect("Tauri uygulaması oluşturulamadı");
