@@ -238,6 +238,20 @@ export default function App() {
   const [lang, setLang] = useState<Lang>(getSavedLang);
   const tr = (k: I18nKey) => t(lang, k);
   const formatAuditAction = (action: string) => AUDIT_ACTION_LABELS[action]?.[lang] ?? action;
+  const formatAuditDetails = (details: string) => {
+    if (lang === "en") {
+      return details
+        .replace(/\bbildiri\b/gi, "announcement")
+        .replace(/\bAlıcı:/g, "Recipient:")
+        .replace(/\bHedef:/g, "Target:")
+        .replace(/\bSilinen ID:/g, "Deleted ID:")
+        .replace(/\bGrup:/g, "Group:")
+        .replace(/\bGrup ID:/g, "Group ID:")
+        .replace(/\bÇıkarılan:/g, "Kicked:")
+        .replace(/\(anahtar yenilendi\)/g, "(key rotated)");
+    }
+    return details;
+  };
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
@@ -2227,7 +2241,7 @@ export default function App() {
               {auditLogs.slice(0, 15).map((log) => (
                 <div key={log.id} className="audit-row">
                   <div>
-                    <strong>@{log.actor_name}</strong> • <span style={{ color: "#d4d4d8" }}>{formatAuditAction(log.action)}</span> — {log.details}
+                    <strong>@{log.actor_name}</strong> • <span style={{ color: "#d4d4d8" }}>{formatAuditAction(log.action)}</span> — {formatAuditDetails(log.details)}
                   </div>
                   <span className="x-time">{formatTime(log.timestamp)}</span>
                 </div>
@@ -2299,7 +2313,7 @@ export default function App() {
               {auditLogs.map((log) => (
                 <div key={log.id} className="audit-row">
                   <div>
-                    <strong>@{log.actor_name}</strong> [{formatAuditAction(log.action)}] — {log.details}
+                    <strong>@{log.actor_name}</strong> [{formatAuditAction(log.action)}] — {formatAuditDetails(log.details)}
                   </div>
                   <span className="x-time">{formatTime(log.timestamp)}</span>
                 </div>
