@@ -42,9 +42,10 @@ import {
   HeadphoneOff,
   PhoneCall,
   PhoneOff,
+  SlidersHorizontal,
 } from "lucide-react";
 import { CommentThreadFeed, type ThreadPostItem } from "./components/ui/comment-thread";
-import { VoiceEngine } from "./utils/voiceEngine";
+import { VoiceEngine, listAudioInputs, playVoiceSfx, type AudioInputDevice } from "./utils/voiceEngine";
 import "./App.css";
 
 interface PeerInfo {
@@ -283,6 +284,21 @@ export default function App() {
   const [speakingPeers, setSpeakingPeers] = useState<Record<string, number>>({});
   const myNodeIdRef = useRef<string>("");
   myNodeIdRef.current = status?.node_id ?? "";
+
+  // Voice Settings (Discord-style)
+  const [voiceSettingsOpen, setVoiceSettingsOpen] = useState(false);
+  const [audioInputs, setAudioInputs] = useState<AudioInputDevice[]>([]);
+  const [selectedMicId, setSelectedMicId] = useState<string>(() => localStorage.getItem("kordon_mic_id") || "");
+  const [vadThreshold, setVadThreshold] = useState<number>(() => Number(localStorage.getItem("kordon_vad") || "0.015"));
+  const [inputGain, setInputGain] = useState<number>(() => Number(localStorage.getItem("kordon_in_gain") || "1"));
+  const [masterVolume, setMasterVolume] = useState<number>(() => Number(localStorage.getItem("kordon_master_vol") || "1"));
+  const [pttMode, setPttMode] = useState<boolean>(() => localStorage.getItem("kordon_ptt_mode") === "1");
+  const [pttKey, setPttKey] = useState<string>(() => localStorage.getItem("kordon_ptt_key") || "KeyV");
+  const [capturingPttKey, setCapturingPttKey] = useState(false);
+  const [pttActive, setPttActive] = useState(false);
+  const pttPressedRef = useRef(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [peerVolumes, setPeerVolumes] = useState<Record<string, number>>({});
 
   // DM State
   const [dmPeerId, setDmPeerId] = useState<string | null>(null);
@@ -770,22 +786,116 @@ export default function App() {
     });
   };
 
-  const startMicCaptureForGroup = async (groupId: string) => {
+  useEffect(() => {
+    voiceEngineRef.current?.updateCaptureSettings({
+      inputGain,
+      vadThreshold,
+      pttMode,
+      isPttPressed: () => pttPressedRef.current,
+    });
+    voiceEngineRef.current?.setMasterVolume(masterVolume);
+    try {
+      localStorage.setItem("kordon_mic_id", selectedMicId);
+      localStorage.setItem("kordon_vad", String(vadThreshold));
+      localStorage.setItem("kordon_in_gain", String(inputGain));
+      localStorage.setItem("kordon_master_vol", String(masterVolume));
+      localStorage.setItem("kordon_ptt_mode", pttMode ? "1" : "0");
+      localStorage.setItem("kordon_ptt_key", pttKey);
+    } catch {
+      // ignore
+    }
+  }, [selectedMicId, vadThreshold, inputGain, masterVolume, pttMode, pttKey]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (capturingPttKey) {
+        e.preventDefault();
+        setPttKey(e.code);
+        setCapturingPttKey(false);
+        return;
+      }
+      if (!pttMode) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.code === pttKey && !pttPressedRef.current) {
+        pttPressedRef.current = true;
+        setPttActive(true);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === pttKey && pttPressedRef.current) {
+        pttPressedRef.current = false;
+        setPttActive(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [pttMode, pttKey, capturingPttKey]);
+
+  const refreshAudioDevices = async () => {
+    try {
+      const devs = await listAudioInputs();
+      setAudioInputs(devs);
+    } catch {
+      setAudioInputs([]);
+    }
+  };
+
+  const startMicCaptureForGroup = async (groupId: string, overrideDeviceId?: string) => {
     if (!voiceEngineRef.current) voiceEngineRef.current = new VoiceEngine();
-    await voiceEngineRef.current.startCapture((pcmB64, speaking) => {
-      if (speaking && !voiceStateRef.current.muted) {
-        const myId = myNodeIdRef.current;
-        if (myId) {
-          setSpeakingPeers((prev) => ({ ...prev, [myId]: Date.now() }));
+    voiceEngineRef.current.setMasterVolume(masterVolume);
+    let lastMeterUpdate = 0;
+    await voiceEngineRef.current.startCapture(
+      (pcmB64, speaking, rms) => {
+        const now = Date.now();
+        if (now - lastMeterUpdate > 70) {
+          lastMeterUpdate = now;
+          setMicLevel(Math.min(1, rms * 5));
         }
-        if (pcmB64) {
-          invoke("send_voice_frame", { groupId, pcmB64 }).catch(() => {});
-          if (voiceLoopbackRef.current && !voiceStateRef.current.deafened) {
-            voiceEngineRef.current?.playRemotePcm("self-loopback", pcmB64);
+        if (speaking && !voiceStateRef.current.muted) {
+          const myId = myNodeIdRef.current;
+          if (myId) {
+            setSpeakingPeers((prev) => ({ ...prev, [myId]: now }));
+          }
+          if (pcmB64) {
+            invoke("send_voice_frame", { groupId, pcmB64 }).catch(() => {});
+            if (voiceLoopbackRef.current && !voiceStateRef.current.deafened) {
+              voiceEngineRef.current?.playRemotePcm("self-loopback", pcmB64);
+            }
           }
         }
+      },
+      {
+        deviceId: overrideDeviceId !== undefined ? overrideDeviceId : selectedMicId || undefined,
+        inputGain,
+        vadThreshold,
+        pttMode,
+        isPttPressed: () => pttPressedRef.current,
+      },
+    );
+    await refreshAudioDevices();
+  };
+
+  const handleSelectMicDevice = async (deviceId: string) => {
+    setSelectedMicId(deviceId);
+    if (voiceState.active_group_id) {
+      try {
+        await startMicCaptureForGroup(voiceState.active_group_id, deviceId);
+        setMicBlockedByOs(false);
+        notify("Mikrofon cihazı değiştirildi");
+      } catch (e) {
+        notify(`Mikrofon değiştirilemedi: ${String(e)}`);
       }
-    });
+    }
+  };
+
+  const handleSetPeerVolume = (peerId: string, vol: number) => {
+    setPeerVolumes((prev) => ({ ...prev, [peerId]: vol }));
+    voiceEngineRef.current?.setPeerVolume(peerId, vol);
   };
 
   const handleJoinVoice = async (groupId: string) => {
@@ -799,7 +909,7 @@ export default function App() {
       setMicBlockedByOs(true);
       const errText = String(e);
       if (errText.includes("Permission denied") || errText.includes("NotAllowedError")) {
-        notify("Windows mikrofon izni kapalı — dinleme modunda katıldın. Sağdan 'Mikrofon İzni' butonuna tıkla.");
+        notify("Windows mikrofon izni kapalı — dinleme modunda katıldın. Sağdan 'Mikrofon İzni Aç' butonuna tıkla.");
       } else {
         notify(`Mikrofon açılamadı (${errText}) — dinleme modunda katıldın.`);
       }
@@ -807,6 +917,7 @@ export default function App() {
 
     try {
       const snap = await invoke<VoiceSnapshot>("join_voice_channel", { groupId });
+      playVoiceSfx("join");
       if (!micOk) {
         const mutedSnap = await invoke<VoiceSnapshot>("set_voice_mute_deafen", {
           muted: true,
@@ -815,7 +926,7 @@ export default function App() {
         setVoiceState(mutedSnap);
       } else {
         setVoiceState(snap);
-        notify("Sesli odaya bağlandın (Uçtan uca şifreli P2P)");
+        notify("Sesli odaya bağlandın (24 kHz Uçtan Uca Şifreli P2P)");
       }
     } catch (e) {
       voiceEngineRef.current?.stopCapture();
@@ -829,6 +940,8 @@ export default function App() {
       voiceEngineRef.current?.closePlayback();
       setVoiceLoopback(false);
       setMicBlockedByOs(false);
+      setMicLevel(0);
+      playVoiceSfx("leave");
       const snap = await invoke<VoiceSnapshot>("leave_voice_channel");
       setVoiceState(snap);
       notify("Sesli odadan ayrıldın");
@@ -849,6 +962,7 @@ export default function App() {
       }
     }
     try {
+      playVoiceSfx(nextMuted ? "mute" : "unmute");
       const snap = await invoke<VoiceSnapshot>("set_voice_mute_deafen", {
         muted: nextMuted,
         deafened: voiceState.deafened,
@@ -1801,14 +1915,36 @@ export default function App() {
                     >
                       Test {voiceLoopback ? "Açık" : ""}
                     </button>
+                    <button
+                      className="btn-secondary"
+                      onClick={() => {
+                        refreshAudioDevices();
+                        setVoiceSettingsOpen(true);
+                      }}
+                      title="Ses Ayarları (Mikrofon, Bas-Konuş, Kişi Sesleri)"
+                    >
+                      <SlidersHorizontal size={14} /> Ayarlar
+                    </button>
                     <button className="voice-leave-btn" onClick={handleLeaveVoice} title="Sesli Odadan Ayrıl">
                       <PhoneOff size={14} /> Ayrıl
                     </button>
                   </>
                 ) : (
-                  <button className="btn-primary" onClick={() => handleJoinVoice(activeGroup.id)}>
-                    <PhoneCall size={14} /> Sesliye Katıl
-                  </button>
+                  <>
+                    <button
+                      className="btn-secondary"
+                      onClick={() => {
+                        refreshAudioDevices();
+                        setVoiceSettingsOpen(true);
+                      }}
+                      title="Ses Ayarları"
+                    >
+                      <SlidersHorizontal size={14} />
+                    </button>
+                    <button className="btn-primary" onClick={() => handleJoinVoice(activeGroup.id)}>
+                      <PhoneCall size={14} /> Sesliye Katıl
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -2616,12 +2752,190 @@ export default function App() {
               {voiceState.deafened ? <HeadphoneOff size={14} /> : <Headphones size={14} />}
             </button>
             <button
+              className="voice-dock-btn"
+              onClick={() => {
+                refreshAudioDevices();
+                setVoiceSettingsOpen(true);
+              }}
+              title="Ses Ayarları"
+            >
+              <SlidersHorizontal size={14} />
+            </button>
+            <button
               className="voice-dock-btn leave"
               onClick={handleLeaveVoice}
               title="Sesli Odadan Ayrıl"
             >
               <PhoneOff size={14} />
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Discord Tarzı Ses Ayarları Modalı */}
+      {voiceSettingsOpen && (
+        <div className="modal-backdrop" onClick={() => { setCapturingPttKey(false); setVoiceSettingsOpen(false); }}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="sidebar-title-row">
+              <strong style={{ fontSize: 16 }}>Ses Ayarları (24 kHz P2P)</strong>
+              <button className="x-action-btn" onClick={() => { setCapturingPttKey(false); setVoiceSettingsOpen(false); }}>
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div>
+                <div className="x-time" style={{ marginBottom: 4 }}>Mikrofon Giriş Cihazı</div>
+                <div className="btn-row">
+                  <select
+                    className="input-dark"
+                    style={{ flex: 1 }}
+                    value={selectedMicId}
+                    onChange={(e) => handleSelectMicDevice(e.target.value)}
+                  >
+                    <option value="">Varsayılan Sistem Mikrofonu</option>
+                    {audioInputs.map((d) => (
+                      <option key={d.deviceId} value={d.deviceId}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button className="btn-secondary" onClick={refreshAudioDevices} title="Cihazları Yenile">
+                    <RefreshCw size={13} />
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div className="sidebar-title-row" style={{ marginBottom: 4 }}>
+                  <span className="x-time">Canlı Mikrofon Seviyesi</span>
+                  <span className="x-time">{pttMode ? (pttActive ? "Konuşuyor (PTT)" : `Bas-Konuş: ${pttKey}`) : `Eşik: ${Math.round(vadThreshold * 1000)}`}</span>
+                </div>
+                <div className="voice-meter-track">
+                  <div
+                    className="voice-meter-fill"
+                    style={{ width: `${Math.round(micLevel * 100)}%` }}
+                  />
+                  {!pttMode && (
+                    <div
+                      className="voice-meter-threshold"
+                      style={{ left: `${Math.min(98, Math.round(vadThreshold * 500))}%` }}
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <div className="x-time" style={{ marginBottom: 4 }}>Konuşma Modu</div>
+                <div className="btn-row">
+                  <button
+                    className={!pttMode ? "btn-primary" : "btn-secondary"}
+                    style={{ flex: 1 }}
+                    onClick={() => setPttMode(false)}
+                  >
+                    Ses Algılama (VAD)
+                  </button>
+                  <button
+                    className={pttMode ? "btn-primary" : "btn-secondary"}
+                    style={{ flex: 1 }}
+                    onClick={() => setPttMode(true)}
+                  >
+                    Bas-Konuş (PTT)
+                  </button>
+                </div>
+              </div>
+
+              {pttMode ? (
+                <div className="sidebar-title-row">
+                  <span style={{ fontSize: 12.5, color: "#d4d4d8" }}>Bas-Konuş Tuşu: <strong>{pttKey}</strong></span>
+                  <button
+                    className={capturingPttKey ? "btn-primary" : "btn-secondary"}
+                    onClick={() => setCapturingPttKey(true)}
+                  >
+                    {capturingPttKey ? "Bir tuşa bas..." : "Tuş Ata"}
+                  </button>
+                </div>
+              ) : (
+                <div>
+                  <div className="sidebar-title-row">
+                    <span className="x-time">Giriş Hassasiyeti (Arka Plan Gürültü Eşiği)</span>
+                    <span className="x-time">{Math.round(vadThreshold * 1000)}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.004}
+                    max={0.07}
+                    step={0.002}
+                    value={vadThreshold}
+                    onChange={(e) => setVadThreshold(Number(e.target.value))}
+                    className="voice-slider"
+                  />
+                </div>
+              )}
+
+              <div className="update-meta-grid">
+                <div>
+                  <div className="sidebar-title-row">
+                    <span className="x-time">Mikrofon Kazancı</span>
+                    <span className="x-time">%{Math.round(inputGain * 100)}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={2.0}
+                    step={0.05}
+                    value={inputGain}
+                    onChange={(e) => setInputGain(Number(e.target.value))}
+                    className="voice-slider"
+                  />
+                </div>
+                <div>
+                  <div className="sidebar-title-row">
+                    <span className="x-time">Genel Çıkış Sesi</span>
+                    <span className="x-time">%{Math.round(masterVolume * 100)}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={2.0}
+                    step={0.05}
+                    value={masterVolume}
+                    onChange={(e) => setMasterVolume(Number(e.target.value))}
+                    className="voice-slider"
+                  />
+                </div>
+              </div>
+
+              {voiceState.active_group_id && (voiceState.rooms[voiceState.active_group_id] ?? []).filter((p) => p.node_id !== status?.node_id).length > 0 && (
+                <div>
+                  <div className="x-time" style={{ marginBottom: 6 }}>Odadaki Kişilerin Ses Seviyesi</div>
+                  <div className="member-list-box">
+                    {(voiceState.rooms[voiceState.active_group_id] ?? [])
+                      .filter((p) => p.node_id !== status?.node_id)
+                      .map((p) => {
+                        const vol = peerVolumes[p.node_id] ?? 1.0;
+                        return (
+                          <div key={p.node_id} className="member-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }}>
+                            <div className="sidebar-title-row">
+                              <strong style={{ fontSize: 12.5 }}>{p.nickname}</strong>
+                              <span className="x-time">%{Math.round(vol * 100)}</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={2.0}
+                              step={0.05}
+                              value={vol}
+                              onChange={(e) => handleSetPeerVolume(p.node_id, Number(e.target.value))}
+                              className="voice-slider"
+                            />
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

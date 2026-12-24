@@ -2570,3 +2570,32 @@
   background: #450a0a;
   color: #fecaca;
 }
+
+/* Voice Settings Live Meter & Sliders */
+.voice-meter-track {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: #18181b;
+  border: 1px solid #262626;
+  overflow: hidden;
+}
+.voice-meter-fill {
+  height: 100%;
+  background: #22c55e;
+  transition: width 0.06s linear;
+}
+.voice-meter-threshold {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #f4f4f5;
+  opacity: 0.85;
+}
+.voice-slider {
+  width: 100%;
+  accent-color: #f4f4f5;
+  cursor: pointer;
+}
