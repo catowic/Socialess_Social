@@ -43,9 +43,11 @@ import {
   PhoneCall,
   PhoneOff,
   SlidersHorizontal,
+  Languages,
 } from "lucide-react";
 import { CommentThreadFeed, type ThreadPostItem } from "./components/ui/comment-thread";
 import { VoiceEngine, listAudioInputs, playVoiceSfx, type AudioInputDevice } from "./utils/voiceEngine";
+import { getSavedLang, saveLang, t, type I18nKey, type Lang } from "./utils/i18n";
 import "./App.css";
 
 interface PeerInfo {
@@ -215,6 +217,15 @@ type MainView = "feed" | "group" | "dashboard" | "admin" | "profile" | "dm";
 type FeedTab = "posts" | "follows";
 
 export default function App() {
+  const [lang, setLang] = useState<Lang>(getSavedLang);
+  const tr = (k: I18nKey) => t(lang, k);
+  const toggleLang = () => {
+    setLang((prev) => {
+      const next: Lang = prev === "tr" ? "en" : "tr";
+      saveLang(next);
+      return next;
+    });
+  };
   const [status, setStatus] = useState<AppStatus | null>(null);
   const [online, setOnline] = useState(false);
   const [mainView, setMainView] = useState<MainView>("feed");
@@ -1369,9 +1380,9 @@ export default function App() {
           <button
             className="rail-group-btn"
             onClick={() => setMainView("feed")}
-            onMouseEnter={(e) => showRailTip(e, "Ana Akış (Tüm Gruplarım)")}
+            onMouseEnter={(e) => showRailTip(e, tr("rail_home"))}
             onMouseLeave={hideRailTip}
-            aria-label="Ana Akış"
+            aria-label={tr("rail_home")}
           >
             <Home size={20} strokeWidth={1.75} />
           </button>
@@ -1385,9 +1396,9 @@ export default function App() {
               }
               setMainView("dm");
             }}
-            onMouseEnter={(e) => showRailTip(e, "Özel Mesajlar (DM)")}
+            onMouseEnter={(e) => showRailTip(e, tr("rail_dm"))}
             onMouseLeave={hideRailTip}
-            aria-label="Özel Mesajlar"
+            aria-label={tr("rail_dm")}
           >
             <Mail size={20} strokeWidth={1.75} />
           </button>
@@ -1396,9 +1407,9 @@ export default function App() {
             <button
               className="rail-group-btn"
               onClick={() => setMainView("dashboard")}
-              onMouseEnter={(e) => showRailTip(e, "Dashboard")}
+              onMouseEnter={(e) => showRailTip(e, tr("rail_dashboard"))}
               onMouseLeave={hideRailTip}
-              aria-label="Dashboard"
+              aria-label={tr("rail_dashboard")}
             >
               <LayoutDashboard size={20} strokeWidth={1.75} />
             </button>
@@ -1408,9 +1419,9 @@ export default function App() {
             <button
               className="rail-group-btn"
               onClick={() => setMainView("admin")}
-              onMouseEnter={(e) => showRailTip(e, "Admin Paneli")}
+              onMouseEnter={(e) => showRailTip(e, tr("rail_admin"))}
               onMouseLeave={hideRailTip}
-              aria-label="Admin Paneli"
+              aria-label={tr("rail_admin")}
             >
               <UserCog size={20} strokeWidth={1.75} />
             </button>
@@ -1427,7 +1438,7 @@ export default function App() {
                 setGroupKeyOpen(false);
                 setMainView("group");
               }}
-              onMouseEnter={(e) => showRailTip(e, `Twit Grubu: ${g.name}`)}
+              onMouseEnter={(e) => showRailTip(e, `${tr("rail_group_prefix")}: ${g.name}`)}
               onMouseLeave={hideRailTip}
               aria-label={g.name}
             >
@@ -1438,9 +1449,9 @@ export default function App() {
           <button
             className="rail-add-btn"
             onClick={() => setModalOpen(true)}
-            onMouseEnter={(e) => showRailTip(e, "Twit Grubu Kur / Katıl")}
+            onMouseEnter={(e) => showRailTip(e, tr("rail_add_group"))}
             onMouseLeave={hideRailTip}
-            aria-label="Twit Grubu Kur veya Katıl"
+            aria-label={tr("rail_add_group")}
           >
             <Plus size={19} strokeWidth={1.75} />
           </button>
@@ -1450,9 +1461,9 @@ export default function App() {
           <button
             className="rail-group-btn"
             onClick={openCustomizeModal}
-            onMouseEnter={(e) => showRailTip(e, "Profil Ayarları")}
+            onMouseEnter={(e) => showRailTip(e, tr("rail_settings"))}
             onMouseLeave={hideRailTip}
-            aria-label="Profil Ayarları"
+            aria-label={tr("rail_settings")}
           >
             <Settings size={20} strokeWidth={1.75} />
           </button>
@@ -1473,14 +1484,14 @@ export default function App() {
             <div className="sidebar-title-row">
               <div>
                 <div style={{ fontWeight: 700, fontSize: 14 }}>{status?.nickname}</div>
-                <div className="x-time">{online ? "P2P Çevrimiçi" : "Bağlanıyor"}</div>
+                <div className="x-time">{online ? tr("online_status") : tr("connecting_status")}</div>
               </div>
               <span className={`role-tag ${status?.role ?? "member"}`}>{status?.role ?? "member"}</span>
             </div>
 
             <div className="follow-stats">
-              <span><strong>{me?.followers.length ?? 0}</strong> Takipçi</span>
-              <span><strong>{me?.following.length ?? 0}</strong> Takip</span>
+              <span><strong>{me?.followers.length ?? 0}</strong> {tr("followers")}</span>
+              <span><strong>{me?.following.length ?? 0}</strong> {tr("following")}</span>
             </div>
 
             <div className="ds-dropdown-sep" />
@@ -1492,7 +1503,7 @@ export default function App() {
                 if (status) openUserProfile(status.node_id);
               }}
             >
-              <User size={14} /> Profilimi Gör
+              <User size={14} /> {tr("view_my_profile")}
             </button>
             <button
               className="ds-dropdown-item"
@@ -1501,7 +1512,7 @@ export default function App() {
                 openCustomizeModal();
               }}
             >
-              <Pencil size={14} /> Profili Özelleştir
+              <Pencil size={14} /> {tr("customize_profile")}
             </button>
             <button
               className="ds-dropdown-item"
@@ -1511,7 +1522,7 @@ export default function App() {
                 setDeviceModalOpen(true);
               }}
             >
-              <Smartphone size={14} /> 2. Cihaz Anahtarlama
+              <Smartphone size={14} /> {tr("two_device_pairing")}
             </button>
             <button
               className="ds-dropdown-item"
@@ -1520,7 +1531,7 @@ export default function App() {
                 handleTriggerBotPost();
               }}
             >
-              <Sparkles size={14} /> TestBot Twit Atsın
+              <Sparkles size={14} /> {tr("testbot_post")}
             </button>
             <button
               className="ds-dropdown-item"
@@ -1530,7 +1541,7 @@ export default function App() {
               }}
             >
               <Download size={14} />
-              <span>Güncellemeleri Kontrol Et</span>
+              <span>{tr("check_updates")}</span>
               {updateInfo?.has_update && <span className="update-dot" />}
             </button>
             <button
@@ -1540,7 +1551,7 @@ export default function App() {
                 openSyncModal();
               }}
             >
-              <Server size={14} /> Sync Sunucusu (kordon-server)
+              <Server size={14} /> {tr("sync_server_menu")}
             </button>
             <button
               className="ds-dropdown-item"
@@ -1549,17 +1560,21 @@ export default function App() {
                 openStorageModal();
               }}
             >
-              <HardDrive size={14} /> Depo & Temizlik Önerileri
+              <HardDrive size={14} /> {tr("storage_menu")}
             </button>
             <button className="ds-dropdown-item" onClick={toggleSoundNotif}>
               {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
-              <span>Masaüstü Bildirimi & Ses: {soundEnabled ? "Açık" : "Kapalı"}</span>
+              <span>{tr("desktop_notif_sound")}: {soundEnabled ? tr("on") : tr("off")}</span>
+            </button>
+            <button className="ds-dropdown-item" onClick={toggleLang}>
+              <Languages size={14} />
+              <span>{tr("language_label")}: <strong>{lang.toUpperCase()}</strong></span>
             </button>
 
             <div className="ds-dropdown-sep" />
 
             <div className="ds-panel-label">
-              <span>Kişisel Anahtarım</span>
+              <span>{tr("my_personal_key")}</span>
               <button className="x-action-btn" onClick={() => setShowPersonalKey((v) => !v)}>
                 {showPersonalKey ? <EyeOff size={12} /> : <Eye size={12} />}
               </button>
@@ -1573,15 +1588,15 @@ export default function App() {
                 onClick={async () => {
                   if (!status?.personal_key_hex) return;
                   await navigator.clipboard.writeText(status.personal_key_hex);
-                  notify("Kişisel anahtarın panoya kopyalandı!");
+                  notify(lang === "en" ? "Personal key copied!" : "Kişisel anahtarın panoya kopyalandı!");
                 }}
               >
-                <Copy size={12} /> Kopyala
+                <Copy size={12} /> {tr("copy")}
               </button>
               <button
                 className="ds-mini-btn danger"
                 onClick={handleRotatePersonalKey}
-                title="Acil Durum: Anahtarı Değiştir"
+                title={tr("rotate_key_tip")}
               >
                 <RefreshCw size={12} />
               </button>
@@ -1599,43 +1614,46 @@ export default function App() {
       <main className="x-main">
         <header className="x-header">
           <div className="x-header-title">
-            {mainView === "feed" && <span>Ana Akış — Özel Twit Gruplarım</span>}
-            {mainView === "group" && <span># {activeGroup?.name ?? "Twit Grubu"}</span>}
-            {mainView === "dashboard" && <span>Yetkili & Admin Dashboard</span>}
-            {mainView === "admin" && <span>Admin Paneli — Yetkiler & Denetim</span>}
+            {mainView === "feed" && <span>{tr("header_feed")}</span>}
+            {mainView === "group" && <span># {activeGroup?.name ?? tr("header_group_fallback")}</span>}
+            {mainView === "dashboard" && <span>{tr("header_dashboard")}</span>}
+            {mainView === "admin" && <span>{tr("header_admin")}</span>}
             {mainView === "dm" && (
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <button className="btn-secondary" onClick={() => setMainView("feed")}>
-                  <ArrowLeft size={14} /> Akış
+                  <ArrowLeft size={14} /> {tr("back_feed")}
                 </button>
-                <span>Özel Sohbet (DM): @{dmPeerUser?.nickname ?? "Kullanıcı"}</span>
+                <span>{tr("header_dm")}: @{dmPeerUser?.nickname ?? "User"}</span>
               </div>
             )}
             {mainView === "profile" && (
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <button className="btn-secondary" onClick={() => setMainView("feed")}>
-                  <ArrowLeft size={14} /> Akışa Dön
+                  <ArrowLeft size={14} /> {tr("back_to_feed")}
                 </button>
-                <span>{profileUser?.nickname ?? "Profil"}</span>
+                <span>{profileUser?.nickname ?? "Profile"}</span>
               </div>
             )}
           </div>
 
           <div className="header-right">
+            <button className="btn-secondary" onClick={toggleLang} title={tr("language_label")}>
+              <Languages size={13} /> {lang.toUpperCase()}
+            </button>
             {updateInfo?.has_update && (
               <button
                 className="update-pill-btn"
                 onClick={() => setUpdateModalOpen(true)}
-                title="Yeni sürüm hazır — tıklayıp indirebilirsin"
+                title={tr("update_available")}
               >
                 <Download size={13} />
-                <span>Güncelleme Var (v{updateInfo.latest_version})</span>
+                <span>{tr("update_available")} (v{updateInfo.latest_version})</span>
               </button>
             )}
             {mainView === "group" && activeGroup && (
               <>
                 <button className="btn-secondary" onClick={() => openGroupManage(activeGroup)}>
-                  <Users size={13} /> Üyeler & Yönetim
+                  <Users size={13} /> {tr("members_manage")}
                 </button>
                 <button
                   className="btn-secondary"
@@ -1644,17 +1662,17 @@ export default function App() {
                     setGroupKeyOpen((v) => !v);
                   }}
                 >
-                  <KeyRound size={13} /> Grup Anahtarı & Davet
+                  <KeyRound size={13} /> {tr("group_key_invite")}
                 </button>
               </>
             )}
             <div className="e2ee-badge">
               <ShieldCheck size={14} />
-              Iroh P2P • Grup Anahtarı Korumalı
+              {tr("e2ee_badge")}
             </div>
 
             <div className="bell-wrapper">
-              <button className="bell-btn" onClick={() => setBellOpen((o) => !o)} title="Bildirimler">
+              <button className="bell-btn" onClick={() => setBellOpen((o) => !o)} title={tr("notifications")}>
                 <Bell size={18} />
                 {unreadCount > 0 && <span className="bell-badge">{unreadCount}</span>}
               </button>
@@ -1662,14 +1680,14 @@ export default function App() {
               {bellOpen && (
                 <div className="notif-popover">
                   <div className="sidebar-title-row">
-                    <strong style={{ fontSize: 13 }}>Bildirimler</strong>
+                    <strong style={{ fontSize: 13 }}>{tr("notifications")}</strong>
                     <button className="x-action-btn" onClick={handleMarkNotificationsRead}>
-                      Tümünü okundu yap
+                      {tr("mark_all_read")}
                     </button>
                   </div>
                   {notifications.length === 0 ? (
                     <div style={{ fontSize: 12, color: "#71717a", padding: "10px 0" }}>
-                      Henüz yeni bildirim yok. Takip ettiğin kişiler gruba twit attığında burada görünür.
+                      {tr("no_notifications")}
                     </div>
                   ) : (
                     notifications.map((n) => (
@@ -1690,7 +1708,7 @@ export default function App() {
               <div className="ds-backdrop" onClick={() => setGroupKeyOpen(false)} />
               <div className="group-key-popover">
                 <div className="ds-panel-label">
-                  <span>{activeGroup.name} — Grup Anahtarı</span>
+                  <span>{activeGroup.name} — {tr("group_key_title")}</span>
                   <button className="x-action-btn" onClick={() => setShowKey((v) => !v)}>
                     {showKey ? <EyeOff size={12} /> : <Eye size={12} />}
                   </button>
@@ -1699,26 +1717,26 @@ export default function App() {
                   {showKey ? activeGroup.key_hex : "••••••••••••••••••••••••••••"}
                 </div>
                 <button className="ds-mini-btn primary" onClick={handleCopyInvite}>
-                  <Copy size={12} /> Davet Bileti Kopyala
+                  <Copy size={12} /> {tr("copy_invite_ticket")}
                 </button>
                 <div className="ds-key-actions">
                   <button
                     className="ds-mini-btn"
                     onClick={async () => {
                       await navigator.clipboard.writeText(activeGroup.key_hex);
-                      notify("Anahtar kopyalandı");
+                      notify(lang === "en" ? "Group key copied" : "Anahtar kopyalandı");
                     }}
                   >
-                    <KeyRound size={12} /> Anahtar
+                    <KeyRound size={12} /> {tr("key_short")}
                   </button>
                   <button
                     className="ds-mini-btn danger"
                     onClick={async () => {
                       await invoke("rotate_group_key", { groupId: activeGroup.id });
                       await refreshGroups(activeGroup.id);
-                      notify("Grup anahtarı yenilendi");
+                      notify(lang === "en" ? "Group key rotated" : "Grup anahtarı yenilendi");
                     }}
-                    title="Anahtarı Yenile"
+                    title={tr("rotate_key")}
                   >
                     <RefreshCw size={12} />
                   </button>
@@ -1736,19 +1754,20 @@ export default function App() {
                 className={`feed-tab ${feedTab === "posts" ? "active" : ""}`}
                 onClick={() => setFeedTab("posts")}
               >
-                <MessageSquare size={15} /> Twit Akışı ({allPostsAndBildiriler.length})
+                <MessageSquare size={15} /> {tr("tab_tweets")} ({allPostsAndBildiriler.length})
               </button>
               <button
                 className={`feed-tab ${feedTab === "follows" ? "active" : ""}`}
                 onClick={() => setFeedTab("follows")}
               >
-                <Users size={15} /> Takipleşme ({users.length})
+                <Users size={15} /> {tr("tab_follows")} ({users.length})
               </button>
             </nav>
 
             {feedTab === "posts" && (
               <CommentThreadFeed
-                heading="Tüm Gruplarımdaki Twitler"
+                lang={lang}
+                heading={tr("all_groups_heading")}
                 items={allPostsAndBildiriler}
                 allComments={allComments}
                 groupNames={groupNamesMap}
@@ -1814,16 +1833,16 @@ export default function App() {
                         </div>
                         {u.bio && <div style={{ fontSize: 12, color: "#cbd5e1" }}>{u.bio}</div>}
                         <div className="follow-stats">
-                          <span><strong>{u.followers.length}</strong> Takipçi</span>
-                          <span><strong>{u.following.length}</strong> Takip</span>
+                          <span><strong>{u.followers.length}</strong> {tr("followers")}</span>
+                          <span><strong>{u.following.length}</strong> {tr("following")}</span>
                         </div>
                         <div className="btn-row">
                           <button className="btn-secondary" style={{ flex: 1 }} onClick={() => openUserProfile(u.node_id)}>
-                            Profili Gör
+                            {tr("view_profile")}
                           </button>
                           {!isMe && (
                             <>
-                              <button className="btn-secondary" onClick={() => openDmWith(u.node_id)} title="DM Gönder">
+                              <button className="btn-secondary" onClick={() => openDmWith(u.node_id)} title={tr("send_dm_title")}>
                                 <Mail size={14} />
                               </button>
                               <button
@@ -1831,7 +1850,7 @@ export default function App() {
                                 onClick={() => handleToggleFollow(u.node_id)}
                               >
                                 {following ? <UserCheck size={14} /> : <UserPlus size={14} />}
-                                {following ? "Takiptesin" : "Takip Et"}
+                                {following ? tr("following_btn") : tr("follow")}
                               </button>
                             </>
                           )}
@@ -1852,14 +1871,14 @@ export default function App() {
               <div className="voice-room-left">
                 <div className="voice-room-title">
                   <Headphones size={15} />
-                  <span>Sesli Oda</span>
+                  <span>{tr("voice_room")}</span>
                   <span className="x-time">
-                    ({(voiceState.rooms[activeGroup.id] ?? []).length} kişi)
+                    ({(voiceState.rooms[activeGroup.id] ?? []).length} {tr("people_unit")})
                   </span>
                 </div>
                 <div className="voice-participants">
                   {(voiceState.rooms[activeGroup.id] ?? []).length === 0 ? (
-                    <span className="x-time">Odada kimse yok — ilk katılan sen ol</span>
+                    <span className="x-time">{tr("voice_empty")}</span>
                   ) : (
                     (voiceState.rooms[activeGroup.id] ?? []).map((p) => {
                       const isSpeaking = Boolean(speakingPeers[p.node_id]) && !p.muted;
@@ -1888,32 +1907,28 @@ export default function App() {
                       <button
                         className="btn-secondary voice-btn-off"
                         onClick={() => invoke("open_windows_mic_settings").catch(() => {})}
-                        title="Windows Ayarlar → Gizlilik → Mikrofon sayfasını aç"
                       >
-                        Mikrofon İzni Aç
+                        {tr("voice_mic_perm_btn")}
                       </button>
                     )}
                     <button
                       className={`btn-secondary ${voiceState.muted ? "voice-btn-off" : ""}`}
                       onClick={handleToggleMute}
-                      title={voiceState.muted ? "Mikrofonu Aç" : "Mikrofonu Kapat"}
                     >
                       {voiceState.muted ? <MicOff size={14} /> : <Mic size={14} />}
-                      {voiceState.muted ? "Susturuldu" : "Mikrofon"}
+                      {voiceState.muted ? tr("voice_muted") : tr("voice_mic")}
                     </button>
                     <button
                       className={`btn-secondary ${voiceState.deafened ? "voice-btn-off" : ""}`}
                       onClick={handleToggleDeafen}
-                      title={voiceState.deafened ? "Kulaklığı Aç" : "Sağırlaştır"}
                     >
                       {voiceState.deafened ? <HeadphoneOff size={14} /> : <Headphones size={14} />}
                     </button>
                     <button
                       className={`btn-secondary ${voiceLoopback ? "voice-btn-test-on" : ""}`}
                       onClick={() => setVoiceLoopback((v) => !v)}
-                      title="Mikrofon Testi: Kendi sesini geri duy"
                     >
-                      Test {voiceLoopback ? "Açık" : ""}
+                      {voiceLoopback ? tr("voice_test_on") : tr("voice_test")}
                     </button>
                     <button
                       className="btn-secondary"
@@ -1921,12 +1936,11 @@ export default function App() {
                         refreshAudioDevices();
                         setVoiceSettingsOpen(true);
                       }}
-                      title="Ses Ayarları (Mikrofon, Bas-Konuş, Kişi Sesleri)"
                     >
-                      <SlidersHorizontal size={14} /> Ayarlar
+                      <SlidersHorizontal size={14} /> {tr("voice_settings")}
                     </button>
-                    <button className="voice-leave-btn" onClick={handleLeaveVoice} title="Sesli Odadan Ayrıl">
-                      <PhoneOff size={14} /> Ayrıl
+                    <button className="voice-leave-btn" onClick={handleLeaveVoice}>
+                      <PhoneOff size={14} /> {tr("voice_leave")}
                     </button>
                   </>
                 ) : (
@@ -1937,12 +1951,12 @@ export default function App() {
                         refreshAudioDevices();
                         setVoiceSettingsOpen(true);
                       }}
-                      title="Ses Ayarları"
+                      title={tr("voice_settings")}
                     >
                       <SlidersHorizontal size={14} />
                     </button>
                     <button className="btn-primary" onClick={() => handleJoinVoice(activeGroup.id)}>
-                      <PhoneCall size={14} /> Sesliye Katıl
+                      <PhoneCall size={14} /> {tr("voice_join")}
                     </button>
                   </>
                 )}
@@ -1950,8 +1964,9 @@ export default function App() {
             </div>
 
             <CommentThreadFeed
+              lang={lang}
               heading={`# ${activeGroup.name}`}
-              subtitleExtra={activeGroup.description || "Yalnızca bu grubun üyeleri görebilir"}
+              subtitleExtra={activeGroup.description || tr("group_only_subtitle")}
               items={activeGroupPosts}
               allComments={activeGroupComments}
               currentUserId={status?.node_id}
@@ -1989,7 +2004,7 @@ export default function App() {
           <>
             <div className="dm-peer-bar">
               {users.filter((u) => u.node_id !== status?.node_id).length === 0 ? (
-                <span className="x-time">Henüz DM atılabilecek kullanıcı yok.</span>
+                <span className="x-time">{tr("dm_select_user")}</span>
               ) : (
                 users
                   .filter((u) => u.node_id !== status?.node_id)
@@ -2012,7 +2027,7 @@ export default function App() {
                 <section className="x-composer">
                   <textarea
                     className="composer-textarea"
-                    placeholder={`@${dmPeerUser?.nickname ?? "Kullanıcı"} kişisine şifreli özel mesaj yaz...`}
+                    placeholder={`${tr("dm_placeholder")} (@${dmPeerUser?.nickname ?? "User"})`}
                     value={dmComposer}
                     onChange={(e) => setDmComposer(e.target.value)}
                     onKeyDown={(e) => {
@@ -2023,9 +2038,9 @@ export default function App() {
                     }}
                   />
                   <div className="composer-actions">
-                    <span className="x-time">Enter: Gönder • Uçtan uca şifreli</span>
+                    <span className="x-time">Enter: {tr("send")} • E2EE</span>
                     <button className="btn-primary" onClick={handleSendDm}>
-                      <Send size={14} /> Gönder
+                      <Send size={14} /> {tr("send")}
                     </button>
                   </div>
                 </section>
@@ -2034,7 +2049,7 @@ export default function App() {
                   {dmMessages.length === 0 ? (
                     <div className="empty-state">
                       <Mail size={34} />
-                      <div>Henüz özel mesaj yok. İlk şifreli DM'i gönder!</div>
+                      <div>{tr("dm_empty")}</div>
                     </div>
                   ) : (
                     [...dmMessages].reverse().map((m) => (
@@ -2088,36 +2103,36 @@ export default function App() {
                     </div>
                   )}
                   <div className="yt-stats-bar">
-                    <span><strong>{profileUser.followers.length}</strong> Takipçi</span>
-                    <span><strong>{profileUser.following.length}</strong> Takip</span>
-                    <span><strong>{profilePosts.length}</strong> Twit</span>
+                    <span><strong>{profileUser.followers.length}</strong> {tr("followers")}</span>
+                    <span><strong>{profileUser.following.length}</strong> {tr("following")}</span>
+                    <span><strong>{profilePosts.length}</strong> {tr("kind_tweet")}</span>
                   </div>
                 </div>
               </div>
 
               {profileUser.node_id === status?.node_id ? (
                 <button className="btn-primary" onClick={openCustomizeModal}>
-                  <Pencil size={14} /> Özelleştir
+                  <Pencil size={14} /> {tr("customize_profile")}
                 </button>
               ) : (
                 <div className="btn-row">
                   <button className="btn-secondary" onClick={() => openDmWith(profileUser.node_id)}>
-                    <Mail size={14} /> DM Gönder
+                    <Mail size={14} /> {tr("send_dm_title")}
                   </button>
                   <button
                     className={me?.following.includes(profileUser.node_id) ? "btn-secondary" : "btn-primary"}
                     onClick={() => handleToggleFollow(profileUser.node_id)}
                   >
-                    {me?.following.includes(profileUser.node_id) ? "Takiptesin" : "Takip Et"}
+                    {me?.following.includes(profileUser.node_id) ? tr("following_btn") : tr("follow")}
                   </button>
                 </div>
               )}
             </div>
 
             <section className="x-feed">
-              <h3 style={{ margin: "6px 0 8px 0" }}>Twitler & Bildiriler ({profilePosts.length})</h3>
+              <h3 style={{ margin: "6px 0 8px 0" }}>{tr("profile_tweets_title")} ({profilePosts.length})</h3>
               {profilePosts.length === 0 ? (
-                <div style={{ color: "#71717a", fontSize: 13 }}>Bu kullanıcının henüz twiti yok.</div>
+                <div style={{ color: "#71717a", fontSize: 13 }}>{tr("no_profile_tweets")}</div>
               ) : (
                 profilePosts.map((item) => (
                   <article key={item.id} className={`x-post ${item.kind === "bildiri" ? "bildiri" : ""}`}>
@@ -2127,10 +2142,10 @@ export default function App() {
                         {item.group_id && groupNamesMap[item.group_id] && (
                           <span className="pin-badge">#{groupNamesMap[item.group_id]}</span>
                         )}
-                        {item.kind === "bildiri" && <span className="bildiri-tag">BİLDİRİ</span>}
+                        {item.kind === "bildiri" && <span className="bildiri-tag">{tr("bildiri_tag")}</span>}
                         {item.pinned && (
                           <span className="pin-badge">
-                            <Pin size={10} /> Sabitlendi
+                            <Pin size={10} /> {tr("pinned_badge")}
                           </span>
                         )}
                         <span className="x-time">• {formatTime(item.timestamp)}</span>
@@ -2138,12 +2153,12 @@ export default function App() {
                       {item.title && <div style={{ fontWeight: 700, marginBottom: 4 }}>{item.title}</div>}
                       <div className="x-text">{item.content}</div>
                       {item.image_url && (
-                        <img src={item.image_url} alt="Post medyası" className="post-media-img" />
+                        <img src={item.image_url} alt="Post media" className="post-media-img" />
                       )}
                       {isPrivileged && (
                         <div className="x-post-actions">
                           <button className="x-action-btn" onClick={() => handleTogglePin(item.id)}>
-                            <Pin size={13} /> {item.pinned ? "Sabiti Kaldır" : "Profile Sabitle"}
+                            <Pin size={13} /> {item.pinned ? tr("unpin") : tr("pin_to_profile")}
                           </button>
                         </div>
                       )}
@@ -2161,32 +2176,32 @@ export default function App() {
             <div className="stats-grid">
               <div className="stat-card">
                 <span className="stat-value">{stats?.total_posts ?? 0}</span>
-                <span className="stat-label">Toplam Twit</span>
+                <span className="stat-label">{tr("stat_tweets")}</span>
               </div>
               <div className="stat-card">
                 <span className="stat-value">{stats?.total_comments ?? 0}</span>
-                <span className="stat-label">Toplam Yanıt</span>
+                <span className="stat-label">{tr("stat_comments")}</span>
               </div>
               <div className="stat-card">
                 <span className="stat-value">{stats?.total_bildiri ?? 0}</span>
-                <span className="stat-label">Toplam Bildiri</span>
+                <span className="stat-label">{tr("stat_bildiri")}</span>
               </div>
               <div className="stat-card">
                 <span className="stat-value">{stats?.total_users ?? 0}</span>
-                <span className="stat-label">Kayıtlı Kullanıcı</span>
+                <span className="stat-label">{tr("stat_users")}</span>
               </div>
               <div className="stat-card">
                 <span className="stat-value">{stats?.total_groups ?? 0}</span>
-                <span className="stat-label">Twit Grubu</span>
+                <span className="stat-label">{tr("stat_groups")}</span>
               </div>
               <div className="stat-card">
                 <span className="stat-value">{stats?.total_audit_events ?? 0}</span>
-                <span className="stat-label">Denetim Kaydı</span>
+                <span className="stat-label">{tr("stat_audits")}</span>
               </div>
             </div>
 
             <div className="card-box">
-              <div className="card-label">Son Aktiviteler (Kim Ne Yaptı)</div>
+              <div className="card-label">{tr("recent_audits")}</div>
               {auditLogs.slice(0, 15).map((log) => (
                 <div key={log.id} className="audit-row">
                   <div>
@@ -2203,7 +2218,7 @@ export default function App() {
         {mainView === "admin" && isAdmin && (
           <section className="x-feed">
             <div className="card-box">
-              <div className="card-label">Kullanıcı Yetkileri (Kimde Hangi Yetki Var / Yetki Ver)</div>
+              <div className="card-label">{tr("admin_users_title")}</div>
               {users.map((u) => (
                 <div key={u.node_id} className="card-box" style={{ background: "#0d0d10" }}>
                   <div className="sidebar-title-row">
@@ -2254,7 +2269,7 @@ export default function App() {
             </div>
 
             <div className="card-box">
-              <div className="card-label">Tam Denetim Kaydı (depo/audit.jsonl)</div>
+              <div className="card-label">{tr("admin_audit_title")}</div>
               {auditLogs.map((log) => (
                 <div key={log.id} className="audit-row">
                   <div>
@@ -2273,26 +2288,26 @@ export default function App() {
         <div className="modal-backdrop" onClick={() => setProfileModalOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="sidebar-title-row">
-              <strong>Profili Özelleştir</strong>
+              <strong>{tr("edit_profile_title")}</strong>
               <button className="x-action-btn" onClick={() => setProfileModalOpen(false)}>
                 <X size={16} />
               </button>
             </div>
 
-            <div className="card-label">Görünen Ad</div>
+            <div className="card-label">{tr("display_name_ph")}</div>
             <input
               className="input-dark"
               value={editNickname}
               onChange={(e) => setEditNickname(e.target.value)}
-              placeholder="Görünen adın"
+              placeholder={tr("display_name_ph")}
             />
 
-            <div className="card-label">Kullanıcı İsmi (@handle)</div>
+            <div className="card-label">@handle</div>
             <input
               className="input-dark"
               value={editHandle}
               onChange={(e) => setEditHandle(e.target.value)}
-              placeholder="ör. catowic"
+              placeholder={tr("handle_ph")}
             />
 
             <div className="card-label">Bio</div>
@@ -2301,15 +2316,15 @@ export default function App() {
               rows={3}
               value={editBio}
               onChange={(e) => setEditBio(e.target.value)}
-              placeholder="Kendinden bahset..."
+              placeholder={tr("bio_ph")}
             />
 
-            <div className="card-label">Profil Resmi (URL veya Dosya Seç)</div>
+            <div className="card-label">Avatar</div>
             <input
               className="input-dark"
               value={editAvatar}
               onChange={(e) => setEditAvatar(e.target.value)}
-              placeholder="https://... veya aşağıdan dosya seç"
+              placeholder={tr("avatar_ph")}
             />
             <input
               type="file"
@@ -2318,12 +2333,12 @@ export default function App() {
               style={{ fontSize: 12, color: "#94a3b8" }}
             />
 
-            <div className="card-label">Banner Resmi (URL veya Dosya Seç)</div>
+            <div className="card-label">Banner</div>
             <input
               className="input-dark"
               value={editBanner}
               onChange={(e) => setEditBanner(e.target.value)}
-              placeholder="https://... veya aşağıdan dosya seç"
+              placeholder={tr("banner_ph")}
             />
             <input
               type="file"
@@ -2333,7 +2348,7 @@ export default function App() {
             />
 
             <button className="btn-primary" onClick={handleSaveProfile}>
-              Kaydet
+              {tr("save_profile")}
             </button>
           </div>
         </div>
@@ -2344,7 +2359,7 @@ export default function App() {
         <div className="modal-backdrop" onClick={() => setDeviceModalOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="sidebar-title-row">
-              <strong>2 Cihazlı Hesap Anahtarlama</strong>
+              <strong>{tr("device_modal_title")}</strong>
               <button className="x-action-btn" onClick={() => setDeviceModalOpen(false)}>
                 <X size={16} />
               </button>
@@ -2355,24 +2370,21 @@ export default function App() {
                 style={{ flex: 1 }}
                 onClick={() => setDeviceTab("export")}
               >
-                2. Cihaza Kod Üret
+                {tr("device_tab_export")}
               </button>
               <button
                 className={deviceTab === "import" ? "btn-primary" : "btn-secondary"}
                 style={{ flex: 1 }}
                 onClick={() => setDeviceTab("import")}
               >
-                Kodu Bu Cihaza Gir
+                {tr("device_tab_import")}
               </button>
             </div>
 
             {deviceTab === "export" ? (
               <>
-                <div style={{ fontSize: 12, color: "#94a3b8" }}>
-                  Aynı hesabı en fazla 2 cihazda kullanmak için tek kullanımlık anahtarlama kodu üretin:
-                </div>
                 <button className="btn-primary" onClick={handleGenerateDeviceCode}>
-                  <Smartphone size={14} /> Cihaz Kodu Üret & Kopyala
+                  <Smartphone size={14} /> {tr("device_generate_btn")}
                 </button>
                 {pairingCodeOut && <div className="key-preview">{pairingCodeOut}</div>}
               </>
@@ -2381,12 +2393,12 @@ export default function App() {
                 <textarea
                   className="input-dark"
                   rows={4}
-                  placeholder="1. cihazdan aldığın krd-dev1:... kodunu yapıştır"
+                  placeholder={tr("device_code_ph")}
                   value={pairingCodeIn}
                   onChange={(e) => setPairingCodeIn(e.target.value)}
                 />
                 <button className="btn-primary" onClick={handleLinkSecondDevice}>
-                  Bu Cihazı Hesaba Bağla
+                  {tr("device_link_btn")}
                 </button>
               </>
             )}
@@ -2410,29 +2422,29 @@ export default function App() {
                 style={{ flex: 1 }}
                 onClick={() => setModalTab("create")}
               >
-                Yeni Grup Kur
+                {tr("group_tab_create")}
               </button>
               <button
                 className={modalTab === "join" ? "btn-primary" : "btn-secondary"}
                 style={{ flex: 1 }}
                 onClick={() => setModalTab("join")}
               >
-                Davet Bileti Gir
+                {tr("group_tab_join")}
               </button>
             </div>
             {modalTab === "create" ? (
               <>
                 <input
                   className="input-dark"
-                  placeholder="Arkadaş grubu adı (ör. Bizim Tayfa)..."
+                  placeholder={tr("group_name_ph")}
                   value={newGroupName}
                   onChange={(e) => setNewGroupName(e.target.value)}
                 />
                 <div style={{ fontSize: 12, color: "#71717a" }}>
-                  Bu grupta atılan twitler yalnızca davet biletini alan arkadaşların tarafından görülebilir.
+                  {tr("group_create_hint")}
                 </div>
                 <button className="btn-primary" onClick={handleCreateGroup}>
-                  Twit Grubunu Oluştur
+                  {tr("group_create_btn")}
                 </button>
               </>
             ) : (
@@ -2440,12 +2452,12 @@ export default function App() {
                 <textarea
                   className="input-dark"
                   rows={4}
-                  placeholder="Tanıdığından aldığın krd1:... davet biletini yapıştır"
+                  placeholder={tr("group_ticket_ph")}
                   value={ticketInput}
                   onChange={(e) => setTicketInput(e.target.value)}
                 />
                 <button className="btn-primary" onClick={handleJoinGroup}>
-                  Gruba Katıl ve Bağlan
+                  {tr("group_join_btn")}
                 </button>
               </>
             )}
@@ -2457,7 +2469,7 @@ export default function App() {
         <div className="modal-backdrop" onClick={() => !updateInstalling && setUpdateModalOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="sidebar-title-row">
-              <strong style={{ fontSize: 16 }}>Kordon P2P — Güncelleme Merkezi</strong>
+              <strong style={{ fontSize: 16 }}>{tr("update_modal_title")}</strong>
               {!updateInstalling && (
                 <button className="x-action-btn" onClick={() => setUpdateModalOpen(false)}>
                   <X size={16} />
@@ -2467,7 +2479,7 @@ export default function App() {
 
             {updateChecking ? (
               <div style={{ fontSize: 13, color: "#a1a1aa", padding: "12px 0" }}>
-                GitHub Releases kontrol ediliyor...
+                {tr("update_checking")}
               </div>
             ) : updateError ? (
               <div className="update-error-box">{updateError}</div>
@@ -2475,13 +2487,13 @@ export default function App() {
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 <div className="update-meta-grid">
                   <div>
-                    <div className="x-time">Mevcut Sürüm</div>
+                    <div className="x-time">{tr("update_current")}</div>
                     <strong style={{ fontSize: 13 }}>
                       v{updateInfo.current_version} ({updateInfo.current_commit})
                     </strong>
                   </div>
                   <div>
-                    <div className="x-time">Son Sürüm</div>
+                    <div className="x-time">{tr("update_latest")}</div>
                     <strong style={{ fontSize: 13 }}>
                       v{updateInfo.latest_version}
                       {updateInfo.latest_commit ? ` (${updateInfo.latest_commit})` : ""}
@@ -2500,7 +2512,7 @@ export default function App() {
 
                 {updateInfo.release_notes && (
                   <div className="update-notes-box">
-                    <div className="x-time" style={{ marginBottom: 4 }}>Sürüm Notları</div>
+                    <div className="x-time" style={{ marginBottom: 4 }}>{tr("update_notes")}</div>
                     <div>{updateInfo.release_notes}</div>
                   </div>
                 )}
@@ -2514,7 +2526,7 @@ export default function App() {
 
                 {updateInfo.is_dev_build && (
                   <div className="x-time" style={{ color: "#a1a1aa" }}>
-                    Not: Şu an geliştirme (`tauri dev`) modundasın. Otomatik `.exe` değişimi derlenmiş `kordon-p2p.exe` üzerinde çalışır.
+                    {tr("update_dev_note")}
                   </div>
                 )}
 
@@ -2522,9 +2534,9 @@ export default function App() {
                   <div className="update-progress-wrap">
                     <div className="update-progress-head">
                       <span>
-                        {updateProgress.stage === "downloading" && "İndiriliyor..."}
-                        {updateProgress.stage === "verifying" && "SHA-256 doğrulanıyor..."}
-                        {updateProgress.stage === "installing" && "Güncelleme uygulanıyor, yeniden başlatılacak..."}
+                        {updateProgress.stage === "downloading" && tr("update_downloading")}
+                        {updateProgress.stage === "verifying" && tr("update_verifying")}
+                        {updateProgress.stage === "installing" && tr("update_installing")}
                       </span>
                       <span>
                         %{updateProgress.percent}
@@ -2546,7 +2558,7 @@ export default function App() {
                 disabled={updateChecking || updateInstalling}
                 onClick={() => handleCheckUpdate(false)}
               >
-                <RefreshCw size={13} /> Tekrar Kontrol Et
+                <RefreshCw size={13} /> {tr("update_recheck")}
               </button>
               {updateInfo?.has_update && updateInfo.download_url && (
                 <button
@@ -2556,7 +2568,7 @@ export default function App() {
                   onClick={handleInstallUpdate}
                 >
                   <Download size={14} />{" "}
-                  {updateInstalling ? "Güncelleniyor..." : "Şimdi İndir ve Güncelle"}
+                  {updateInstalling ? tr("update_installing_btn") : tr("update_install_now")}
                 </button>
               )}
             </div>
@@ -2569,14 +2581,14 @@ export default function App() {
         <div className="modal-backdrop" onClick={() => setGroupManageOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="sidebar-title-row">
-              <strong style={{ fontSize: 16 }}># {activeGroup.name} — Üyeler & Yönetim</strong>
+              <strong style={{ fontSize: 16 }}># {activeGroup.name} — {tr("members_manage")}</strong>
               <button className="x-action-btn" onClick={() => setGroupManageOpen(false)}>
                 <X size={16} />
               </button>
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <div className="x-time">Grup Üyeleri ({groupMembers.length})</div>
+              <div className="x-time">{tr("group_manage_members")} ({groupMembers.length})</div>
               <div className="member-list-box">
                 {groupMembers.map((m) => (
                   <div key={m.node_id} className="member-row">
@@ -2584,18 +2596,17 @@ export default function App() {
                       <span className={`presence-dot ${m.online ? "online" : ""}`} />
                       <div>
                         <div style={{ fontSize: 13, fontWeight: 600 }}>
-                          {m.nickname} {m.is_me ? "(Sen)" : ""}
+                          {m.nickname} {m.is_me ? tr("you_tag") : ""}
                         </div>
-                        <div className="x-time">{m.online ? "Çevrimiçi" : "Çevrimdışı"}</div>
+                        <div className="x-time">{m.online ? tr("online_word") : tr("offline_word")}</div>
                       </div>
                     </div>
                     {!m.is_me && (
                       <button
                         className="ds-mini-btn danger"
                         onClick={() => handleKickMember(m.node_id)}
-                        title="Üyeyi çıkar ve grup anahtarını yenile"
                       >
-                        <UserMinus size={12} /> Çıkar
+                        <UserMinus size={12} /> {tr("kick_member")}
                       </button>
                     )}
                   </div>
@@ -2603,25 +2614,25 @@ export default function App() {
               </div>
 
               <div className="ds-dropdown-sep" />
-              <div className="x-time">Grup Adı & Açıklaması</div>
+              <div className="x-time">{tr("group_name_desc")}</div>
               <input
                 className="input-dark"
-                placeholder="Grup adı..."
+                placeholder={tr("group_name_ph")}
                 value={editGroupName}
                 onChange={(e) => setEditGroupName(e.target.value)}
               />
               <input
                 className="input-dark"
-                placeholder="Grup açıklaması (isteğe bağlı)..."
+                placeholder={tr("group_desc_ph")}
                 value={editGroupDesc}
                 onChange={(e) => setEditGroupDesc(e.target.value)}
               />
               <div className="btn-row">
                 <button className="btn-primary" style={{ flex: 1 }} onClick={handleSaveGroupInfo}>
-                  Değişiklikleri Kaydet
+                  {tr("save_changes")}
                 </button>
                 <button className="btn-secondary" style={{ color: "#fca5a5" }} onClick={handleLeaveGroup}>
-                  <LogOut size={13} /> Gruptan Ayrıl
+                  <LogOut size={13} /> {tr("leave_group")}
                 </button>
               </div>
             </div>
@@ -2634,28 +2645,27 @@ export default function App() {
         <div className="modal-backdrop" onClick={() => setSyncModalOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="sidebar-title-row">
-              <strong style={{ fontSize: 16 }}>Çevrimdışı Sync Sunucusu (kordon-server)</strong>
+              <strong style={{ fontSize: 16 }}>{tr("sync_modal_title")}</strong>
               <button className="x-action-btn" onClick={() => setSyncModalOpen(false)}>
                 <X size={16} />
               </button>
             </div>
             <div style={{ fontSize: 12.5, color: "#a1a1aa" }}>
-              Çalışan bir <code>kordon-server</code> düğümünün JSON adresini girersen, arkadaşların çevrimdışıyken atılan
-              şifreli grup twitleri sunucuda kör olarak bekletilir ve açtıklarında otomatik çekilir.
+              {tr("sync_modal_desc")}
             </div>
             <textarea
               className="input-dark"
               rows={4}
-              placeholder='kordon-server JSON adresi (ör. {"id":"...","addrs":[...]})'
+              placeholder='kordon-server JSON (e.g. {"id":"...","addrs":[...]})'
               value={syncServerInput}
               onChange={(e) => setSyncServerInput(e.target.value)}
             />
             <div className="btn-row">
               <button className="btn-secondary" onClick={handleSaveSyncServer}>
-                Kaydet
+                {tr("save")}
               </button>
               <button className="btn-primary" style={{ flex: 1 }} disabled={syncing} onClick={handleSyncNow}>
-                <RefreshCw size={13} /> {syncing ? "Eşitleniyor..." : "Şimdi Eşitle"}
+                <RefreshCw size={13} /> {syncing ? tr("syncing") : tr("sync_now")}
               </button>
             </div>
           </div>
@@ -2667,7 +2677,7 @@ export default function App() {
         <div className="modal-backdrop" onClick={() => setStorageModalOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="sidebar-title-row">
-              <strong style={{ fontSize: 16 }}>Yerel Depo & Temizlik Önerileri</strong>
+              <strong style={{ fontSize: 16 }}>{tr("storage_modal_title")}</strong>
               <button className="x-action-btn" onClick={() => setStorageModalOpen(false)}>
                 <X size={16} />
               </button>
@@ -2677,25 +2687,25 @@ export default function App() {
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 <div className="update-meta-grid">
                   <div>
-                    <div className="x-time">Toplam Depo</div>
+                    <div className="x-time">{tr("storage_total")}</div>
                     <strong>{(storageUsage.total_bytes / 1024).toFixed(1)} KB</strong>
                   </div>
                   <div>
-                    <div className="x-time">Twitler ({storageUsage.feed_item_count})</div>
+                    <div className="x-time">{tr("storage_tweets")} ({storageUsage.feed_item_count})</div>
                     <strong>{(storageUsage.feed_bytes / 1024).toFixed(1)} KB</strong>
                   </div>
                   <div>
-                    <div className="x-time">Özel Mesajlar ({storageUsage.dm_file_count} kişi)</div>
+                    <div className="x-time">{tr("storage_dms")} ({storageUsage.dm_file_count})</div>
                     <strong>{(storageUsage.dms_bytes / 1024).toFixed(1)} KB</strong>
                   </div>
                   <div>
-                    <div className="x-time">Denetim Kayıtları</div>
+                    <div className="x-time">{tr("storage_audits")}</div>
                     <strong>{(storageUsage.audit_bytes / 1024).toFixed(1)} KB</strong>
                   </div>
                 </div>
 
                 <div className="update-notes-box">
-                  <div className="x-time" style={{ marginBottom: 4 }}>Öneriler</div>
+                  <div className="x-time" style={{ marginBottom: 4 }}>{tr("storage_suggestions")}</div>
                   {storageUsage.suggestions.map((s, i) => (
                     <div key={i} style={{ fontSize: 12.5 }}>• {s}</div>
                   ))}
@@ -2703,13 +2713,13 @@ export default function App() {
 
                 <div className="btn-row" style={{ flexWrap: "wrap" }}>
                   <button className="btn-secondary" onClick={() => handleCleanupStorage("dms")}>
-                    DM Geçmişini Temizle
+                    {tr("cleanup_dms")}
                   </button>
                   <button className="btn-secondary" onClick={() => handleCleanupStorage("old_feed")}>
-                    Eski Twitleri Buda (Son 100 Kalsın)
+                    {tr("cleanup_old_feed")}
                   </button>
                   <button className="btn-secondary" onClick={() => handleCleanupStorage("audit")}>
-                    Denetim Kayıtlarını Sil
+                    {tr("cleanup_audit")}
                   </button>
                 </div>
               </div>
@@ -2730,9 +2740,9 @@ export default function App() {
           >
             <span className="presence-dot online" />
             <span>
-              Sesli Bağlı •{" "}
+              {tr("voice_connected")} •{" "}
               <strong>
-                #{groupNamesMap[voiceState.active_group_id] ?? "Grup"}
+                #{groupNamesMap[voiceState.active_group_id] ?? "Group"}
               </strong>
             </span>
           </button>
@@ -2777,7 +2787,7 @@ export default function App() {
         <div className="modal-backdrop" onClick={() => { setCapturingPttKey(false); setVoiceSettingsOpen(false); }}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="sidebar-title-row">
-              <strong style={{ fontSize: 16 }}>Ses Ayarları (24 kHz P2P)</strong>
+              <strong style={{ fontSize: 16 }}>{tr("voice_settings_title")}</strong>
               <button className="x-action-btn" onClick={() => { setCapturingPttKey(false); setVoiceSettingsOpen(false); }}>
                 <X size={16} />
               </button>
@@ -2785,7 +2795,7 @@ export default function App() {
 
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <div>
-                <div className="x-time" style={{ marginBottom: 4 }}>Mikrofon Giriş Cihazı</div>
+                <div className="x-time" style={{ marginBottom: 4 }}>{tr("voice_mic_device")}</div>
                 <div className="btn-row">
                   <select
                     className="input-dark"
@@ -2793,14 +2803,14 @@ export default function App() {
                     value={selectedMicId}
                     onChange={(e) => handleSelectMicDevice(e.target.value)}
                   >
-                    <option value="">Varsayılan Sistem Mikrofonu</option>
+                    <option value="">{tr("voice_default_mic")}</option>
                     {audioInputs.map((d) => (
                       <option key={d.deviceId} value={d.deviceId}>
                         {d.label}
                       </option>
                     ))}
                   </select>
-                  <button className="btn-secondary" onClick={refreshAudioDevices} title="Cihazları Yenile">
+                  <button className="btn-secondary" onClick={refreshAudioDevices}>
                     <RefreshCw size={13} />
                   </button>
                 </div>
@@ -2808,8 +2818,8 @@ export default function App() {
 
               <div>
                 <div className="sidebar-title-row" style={{ marginBottom: 4 }}>
-                  <span className="x-time">Canlı Mikrofon Seviyesi</span>
-                  <span className="x-time">{pttMode ? (pttActive ? "Konuşuyor (PTT)" : `Bas-Konuş: ${pttKey}`) : `Eşik: ${Math.round(vadThreshold * 1000)}`}</span>
+                  <span className="x-time">{tr("voice_live_level")}</span>
+                  <span className="x-time">{pttMode ? (pttActive ? tr("voice_talking_ptt") : `${tr("voice_ptt_label")}: ${pttKey}`) : `${tr("voice_threshold_label")}: ${Math.round(vadThreshold * 1000)}`}</span>
                 </div>
                 <div className="voice-meter-track">
                   <div
@@ -2826,39 +2836,39 @@ export default function App() {
               </div>
 
               <div>
-                <div className="x-time" style={{ marginBottom: 4 }}>Konuşma Modu</div>
+                <div className="x-time" style={{ marginBottom: 4 }}>{tr("voice_mode_label")}</div>
                 <div className="btn-row">
                   <button
                     className={!pttMode ? "btn-primary" : "btn-secondary"}
                     style={{ flex: 1 }}
                     onClick={() => setPttMode(false)}
                   >
-                    Ses Algılama (VAD)
+                    {tr("voice_mode_vad")}
                   </button>
                   <button
                     className={pttMode ? "btn-primary" : "btn-secondary"}
                     style={{ flex: 1 }}
                     onClick={() => setPttMode(true)}
                   >
-                    Bas-Konuş (PTT)
+                    {tr("voice_mode_ptt")}
                   </button>
                 </div>
               </div>
 
               {pttMode ? (
                 <div className="sidebar-title-row">
-                  <span style={{ fontSize: 12.5, color: "#d4d4d8" }}>Bas-Konuş Tuşu: <strong>{pttKey}</strong></span>
+                  <span style={{ fontSize: 12.5, color: "#d4d4d8" }}>{tr("voice_ptt_key_label")}: <strong>{pttKey}</strong></span>
                   <button
                     className={capturingPttKey ? "btn-primary" : "btn-secondary"}
                     onClick={() => setCapturingPttKey(true)}
                   >
-                    {capturingPttKey ? "Bir tuşa bas..." : "Tuş Ata"}
+                    {capturingPttKey ? tr("voice_press_any_key") : tr("voice_bind_key")}
                   </button>
                 </div>
               ) : (
                 <div>
                   <div className="sidebar-title-row">
-                    <span className="x-time">Giriş Hassasiyeti (Arka Plan Gürültü Eşiği)</span>
+                    <span className="x-time">{tr("voice_vad_sensitivity")}</span>
                     <span className="x-time">{Math.round(vadThreshold * 1000)}</span>
                   </div>
                   <input
@@ -2876,7 +2886,7 @@ export default function App() {
               <div className="update-meta-grid">
                 <div>
                   <div className="sidebar-title-row">
-                    <span className="x-time">Mikrofon Kazancı</span>
+                    <span className="x-time">{tr("voice_input_gain")}</span>
                     <span className="x-time">%{Math.round(inputGain * 100)}</span>
                   </div>
                   <input
@@ -2891,7 +2901,7 @@ export default function App() {
                 </div>
                 <div>
                   <div className="sidebar-title-row">
-                    <span className="x-time">Genel Çıkış Sesi</span>
+                    <span className="x-time">{tr("voice_master_vol")}</span>
                     <span className="x-time">%{Math.round(masterVolume * 100)}</span>
                   </div>
                   <input
@@ -2908,7 +2918,7 @@ export default function App() {
 
               {voiceState.active_group_id && (voiceState.rooms[voiceState.active_group_id] ?? []).filter((p) => p.node_id !== status?.node_id).length > 0 && (
                 <div>
-                  <div className="x-time" style={{ marginBottom: 6 }}>Odadaki Kişilerin Ses Seviyesi</div>
+                  <div className="x-time" style={{ marginBottom: 6 }}>{tr("voice_peer_vols")}</div>
                   <div className="member-list-box">
                     {(voiceState.rooms[voiceState.active_group_id] ?? [])
                       .filter((p) => p.node_id !== status?.node_id)

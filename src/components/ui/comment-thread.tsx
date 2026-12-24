@@ -16,6 +16,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { t, type Lang } from "../../utils/i18n";
 
 export interface ThreadPostItem {
   id: string;
@@ -37,6 +38,7 @@ export interface ThreadPostItem {
 }
 
 export interface CommentThreadFeedProps {
+  lang?: Lang;
   heading?: string;
   subtitleExtra?: string;
   items: ThreadPostItem[];
@@ -120,6 +122,8 @@ function renderRichText(text: string, onHashtagClick?: (tag: string) => void): R
 }
 
 export function CommentThreadFeed(props: CommentThreadFeedProps) {
+  const lang: Lang = props.lang ?? "tr";
+  const tr = (k: Parameters<typeof t>[1]) => t(lang, k);
   const [sort, setSort] = useState<SortMode>("newest");
   const [filter, setFilter] = useState<FilterMode>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -243,20 +247,20 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
               </div>
             )}
             <div>
-              <h3 className="ct-title">{props.heading || "Grup Twit Akışı"}</h3>
+              <h3 className="ct-title">{props.heading || tr("all_groups_heading")}</h3>
               <p className="ct-subtitle">
                 {props.subtitleExtra ? `${props.subtitleExtra} · ` : ""}
-                {props.items.length} twit · {props.allComments.length} yanıt · {participants.length} katılımcı
+                {props.items.length} {tr("tweets_word")} · {props.allComments.length} {tr("replies_word")} · {participants.length} {tr("participants_word")}
               </p>
             </div>
           </div>
 
-          <div className="ct-sort-group" role="radiogroup" aria-label="Sıralama">
+          <div className="ct-sort-group" role="radiogroup" aria-label="Sort">
             {(
               [
-                ["newest", "En Yeni"],
-                ["oldest", "En Eski"],
-                ["top", "Popüler"],
+                ["newest", tr("sort_newest")],
+                ["oldest", tr("sort_oldest")],
+                ["top", tr("sort_top")],
               ] as [SortMode, string][]
             ).map(([id, label]) => (
               <button
@@ -276,9 +280,9 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {(
               [
-                ["all", "Tümü", filterCounts.all],
-                ["bildiri", "Bildiri", filterCounts.bildiri],
-                ["unanswered", "Yanıtsız", filterCounts.unanswered],
+                ["all", tr("filter_all"), filterCounts.all],
+                ["bildiri", tr("filter_bildiri"), filterCounts.bildiri],
+                ["unanswered", tr("filter_unanswered"), filterCounts.unanswered],
               ] as [FilterMode, string, number][]
             ).map(([id, label, count]) => (
               <button
@@ -296,7 +300,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
             <Search size={13} color="#71717a" />
             <input
               className="ct-search-input"
-              placeholder="Ara: metin, @kullanıcı, #etiket..."
+              placeholder={tr("search_placeholder")}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -312,11 +316,11 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
         {props.groupsForComposer && props.groupsForComposer.length === 0 ? (
           <div className="ct-empty">
             <MessageSquare size={22} />
-            <strong>Henüz bir twit grubuna üye değilsin</strong>
-            <span>Arkadaş grubunla gizli twit paylaşmak için soldaki + butonundan grup kur veya davet biletiyle katıl.</span>
+            <strong>{tr("no_group_title")}</strong>
+            <span>{tr("no_group_desc")}</span>
             {props.onOpenGroupModal && (
               <button className="btn-primary" style={{ marginTop: 6 }} onClick={props.onOpenGroupModal}>
-                Grup Kur veya Katıl
+                {tr("create_or_join_group")}
               </button>
             )}
           </div>
@@ -328,14 +332,14 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
               className={`ct-kind-btn ${props.postKind === "post" ? "active" : ""}`}
               onClick={() => props.onChangeKind("post")}
             >
-              <MessageSquare size={13} /> Twit
+              <MessageSquare size={13} /> {tr("kind_tweet")}
             </button>
             <button
               type="button"
               className={`ct-kind-btn bildiri ${props.postKind === "bildiri" ? "active" : ""}`}
               onClick={() => props.onChangeKind("bildiri")}
             >
-              <Megaphone size={13} /> Bildiri
+              <Megaphone size={13} /> {tr("kind_bildiri")}
             </button>
             {props.groupsForComposer && props.groupsForComposer.length > 0 && props.onSelectComposerGroup && (
               <select
@@ -354,7 +358,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
             {props.postKind === "bildiri" && (
               <input
                 className="input-dark"
-                placeholder="Bildiri başlığı..."
+                placeholder={tr("bildiri_title_placeholder")}
                 value={props.postTitle}
                 onChange={(e) => props.onChangeTitle(e.target.value)}
               />
@@ -366,7 +370,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                 <span style={{ fontSize: 11.5, color: "#a1a1aa" }}>
                   <Repeat2 size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
-                  Alıntılanıyor: <strong>@{props.quotedPost.author_name}</strong>
+                  {tr("quoting_label")}: <strong>@{props.quotedPost.author_name}</strong>
                 </span>
                 <button type="button" className="x-action-btn" onClick={() => props.onQuotePost?.(null)}>
                   <X size={12} />
@@ -384,8 +388,8 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
             rows={2}
             placeholder={
               props.postKind === "bildiri"
-                ? "Resmi bildiri metnini yaz... (**kalın**, *eğik*, `kod`, #etiket, @kullanıcı)"
-                : "Grubuna bir şey twitle... (**kalın**, *eğik*, `kod`, #etiket, @kullanıcı)"
+                ? tr("composer_placeholder_bildiri")
+                : tr("composer_placeholder_tweet")
             }
             value={props.postContent}
             onChange={(e) => {
@@ -404,7 +408,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
             <ImageIcon size={14} color="#71717a" />
             <input
               className="input-dark"
-              placeholder="Resim veya GIF URL..."
+              placeholder={tr("media_url_placeholder")}
               value={props.postImageUrl}
               onChange={(e) => props.onChangeImageUrl(e.target.value)}
             />
@@ -418,16 +422,16 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
 
           <div className="ct-toolbar">
             <div className="ct-fmt-group">
-              <button type="button" className="ct-fmt-btn" title="Kalın" onClick={() => applyFormat("**")}>
+              <button type="button" className="ct-fmt-btn" title={tr("bold")} onClick={() => applyFormat("**")}>
                 <Bold size={14} />
               </button>
-              <button type="button" className="ct-fmt-btn" title="İtalik" onClick={() => applyFormat("*")}>
+              <button type="button" className="ct-fmt-btn" title={tr("italic")} onClick={() => applyFormat("*")}>
                 <Italic size={14} />
               </button>
-              <button type="button" className="ct-fmt-btn" title="Kod" onClick={() => applyFormat("`")}>
+              <button type="button" className="ct-fmt-btn" title={tr("code")} onClick={() => applyFormat("`")}>
                 <Code size={14} />
               </button>
-              <span className="ct-hint">Ctrl + Enter ile gönder</span>
+              <span className="ct-hint">{tr("ctrl_enter_hint")}</span>
             </div>
             <div className="ct-fmt-group">
               {props.postContent.length > 0 && (
@@ -439,7 +443,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                 disabled={!props.postContent.trim() && !props.postImageUrl.trim()}
                 onClick={props.onPublish}
               >
-                <Send size={13} /> {props.postKind === "bildiri" ? "Bildiri Yayınla" : "Twitle"}
+                <Send size={13} /> {props.postKind === "bildiri" ? tr("publish_bildiri") : tr("publish_tweet")}
               </button>
             </div>
           </div>
@@ -448,7 +452,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
 
         {props.typingUsers && props.typingUsers.length > 0 && (
           <div className="ct-typing-bar">
-            {props.typingUsers.join(", ")} yazıyor...
+            {props.typingUsers.join(", ")} {tr("typing_suffix")}
           </div>
         )}
 
@@ -456,8 +460,8 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
         {visibleItems.length === 0 ? (
           <div className="ct-empty">
             <MessageSquare size={22} />
-            <strong>Bu filtrede gönderi yok</strong>
-            <span>Yeni bir post veya bildiri paylaşarak akışı başlat.</span>
+            <strong>{tr("empty_filter_title")}</strong>
+            <span>{tr("empty_filter_desc")}</span>
           </div>
         ) : (
           <ul className="ct-list">
@@ -488,9 +492,9 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                         {props.showGroupBadge && item.group_id && props.groupNames?.[item.group_id] && (
                           <span className="pin-badge">#{props.groupNames[item.group_id]}</span>
                         )}
-                        {item.kind === "bildiri" && <span className="bildiri-tag">BİLDİRİ</span>}
+                        {item.kind === "bildiri" && <span className="bildiri-tag">{tr("bildiri_tag")}</span>}
                         <span className="ct-time">{props.formatTime(item.timestamp)}</span>
-                        {item.edited_at && <span className="ct-time">(düzenlendi)</span>}
+                        {item.edited_at && <span className="ct-time">{tr("edited_badge")}</span>}
                       </div>
 
                       {item.title && <div className="ct-post-title">{item.title}</div>}
@@ -513,7 +517,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                                 setEditDraft("");
                               }}
                             >
-                              <X size={12} /> İptal
+                              <X size={12} /> {tr("cancel")}
                             </button>
                             <button
                               type="button"
@@ -526,7 +530,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                                 setEditDraft("");
                               }}
                             >
-                              Kaydet
+                              {tr("save")}
                             </button>
                           </div>
                         </div>
@@ -561,7 +565,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                           onClick={() => props.onReact(item.id, "like")}
                         >
                           <ThumbsUp size={13} />
-                          <span>{item.liked_by.length > 0 ? item.liked_by.length : "Beğen"}</span>
+                          <span>{item.liked_by.length > 0 ? item.liked_by.length : tr("like")}</span>
                         </button>
                         <button
                           type="button"
@@ -569,7 +573,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                           onClick={() => props.onReact(item.id, "dislike")}
                         >
                           <ThumbsDown size={13} />
-                          <span>{item.disliked_by.length > 0 ? item.disliked_by.length : "Dislike"}</span>
+                          <span>{item.disliked_by.length > 0 ? item.disliked_by.length : tr("dislike")}</span>
                         </button>
 
                         <button
@@ -585,7 +589,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                             }
                           }}
                         >
-                          <MessageSquare size={13} /> Yanıtla
+                          <MessageSquare size={13} /> {tr("reply")}
                         </button>
 
                         {props.onQuotePost && (
@@ -597,7 +601,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                               composerRef.current?.focus();
                             }}
                           >
-                            <Repeat2 size={13} /> Alıntıla
+                            <Repeat2 size={13} /> {tr("quote")}
                           </button>
                         )}
 
@@ -610,7 +614,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                               setEditDraft(item.content);
                             }}
                           >
-                            <Pencil size={12} /> Düzenle
+                            <Pencil size={12} /> {tr("edit")}
                           </button>
                         )}
 
@@ -620,7 +624,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                             className="ct-action-link danger"
                             onClick={() => props.onDelete(item.id)}
                           >
-                            <Trash2 size={13} /> Sil
+                            <Trash2 size={13} /> {tr("delete")}
                           </button>
                         )}
 
@@ -637,7 +641,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                                 transition: "transform 0.16s ease",
                               }}
                             />
-                            {isCollapsed ? `${replies.length} yanıtı göster` : `${replies.length} yanıtı gizle`}
+                            {isCollapsed ? `${replies.length} ${tr("show_replies")}` : `${replies.length} ${tr("hide_replies")}`}
                           </button>
                         )}
                       </div>
@@ -650,7 +654,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                                 autoFocus
                                 rows={2}
                                 className="ct-textarea compact"
-                                placeholder={`${item.author_name} kişisine yanıt yaz...`}
+                                placeholder={lang === "en" ? `${tr("reply_placeholder")} ${item.author_name}...` : `${item.author_name} ${tr("reply_placeholder")}`}
                                 value={replyDraft}
                                 onChange={(e) => setReplyDraft(e.target.value)}
                                 onKeyDown={(e) => {
@@ -673,7 +677,7 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                                     setReplyDraft("");
                                   }}
                                 >
-                                  <X size={12} /> İptal
+                                  <X size={12} /> {tr("cancel")}
                                 </button>
                                 <button
                                   type="button"
@@ -681,13 +685,13 @@ export function CommentThreadFeed(props: CommentThreadFeedProps) {
                                   disabled={!replyDraft.trim()}
                                   onClick={() => submitReply(item.id, item.group_id)}
                                 >
-                                  <Send size={12} /> Yanıtla
+                                  <Send size={12} /> {tr("reply")}
                                 </button>
                               </div>
                             </div>
                           ) : (
                             <div className="ct-hint">
-                              Yorum yapma yetkisi sadece Authorized / onaylanmış kullanıcılara açıktır.
+                              {tr("comment_restricted")}
                             </div>
                           )}
                         </div>
