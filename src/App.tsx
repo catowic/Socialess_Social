@@ -203,15 +203,33 @@ interface UpdateProgressEvent {
   percent: number;
 }
 
-const ALL_PERMISSIONS = [
-  { id: "post", label: "Twit" },
-  { id: "bildiri", label: "Bildiri" },
-  { id: "comment", label: "Yorum" },
-  { id: "react", label: "Beğeni/Dislike" },
-  { id: "moderate", label: "Moderasyon" },
-  { id: "view_dashboard", label: "Dashboard" },
-  { id: "manage_roles", label: "Yetki Ver" },
+const ALL_PERMISSIONS: { id: string; tr: string; en: string }[] = [
+  { id: "post", tr: "Twit", en: "Tweet" },
+  { id: "bildiri", tr: "Bildiri", en: "Announcement" },
+  { id: "comment", tr: "Yorum", en: "Reply" },
+  { id: "react", tr: "Beğeni/Dislike", en: "Like/Dislike" },
+  { id: "moderate", tr: "Moderasyon", en: "Moderation" },
+  { id: "view_dashboard", tr: "Dashboard", en: "Dashboard" },
+  { id: "manage_roles", tr: "Yetki Ver", en: "Manage Roles" },
 ];
+
+const AUDIT_ACTION_LABELS: Record<string, { tr: string; en: string }> = {
+  ROLE_GRANTED: { tr: "YETKİ VERİLDİ", en: "ROLE GRANTED" },
+  PUBLISH_POST: { tr: "TWİT PAYLAŞILDI", en: "TWEET POSTED" },
+  PUBLISH_BILDIRI: { tr: "BİLDİRİ YAYINLANDI", en: "ANNOUNCEMENT POSTED" },
+  PUBLISH_COMMENT: { tr: "YANIT YAZILDI", en: "REPLY POSTED" },
+  BOT_TEST_POST: { tr: "BOT TEST TWİTİ", en: "BOT TEST TWEET" },
+  FOLLOW_USER: { tr: "TAKİP EDİLDİ", en: "FOLLOWED" },
+  UNFOLLOW_USER: { tr: "TAKİPTEN ÇIKILDI", en: "UNFOLLOWED" },
+  DM_SEND: { tr: "DM GÖNDERİLDİ", en: "DM SENT" },
+  MODERATE_DELETE: { tr: "TWİT SİLİNDİ", en: "TWEET DELETED" },
+  PIN_POST: { tr: "PROFİLE SABİTLENDİ", en: "PINNED TO PROFILE" },
+  UNPIN_POST: { tr: "SABİT KALDIRILDI", en: "UNPINNED" },
+  KICK_MEMBER: { tr: "ÜYE ÇIKARILDI", en: "MEMBER KICKED" },
+  LEAVE_GROUP: { tr: "GRUPTAN AYRILDI", en: "LEFT GROUP" },
+  DEVICE_PAIR_CODE: { tr: "2. CİHAZ KODU", en: "2ND DEVICE CODE" },
+  DEVICE_LINKED: { tr: "2. CİHAZ BAĞLANDI", en: "2ND DEVICE LINKED" },
+};
 
 type MainView = "feed" | "group" | "dashboard" | "admin" | "profile" | "dm";
 type FeedTab = "posts" | "follows";
@@ -219,6 +237,10 @@ type FeedTab = "posts" | "follows";
 export default function App() {
   const [lang, setLang] = useState<Lang>(getSavedLang);
   const tr = (k: I18nKey) => t(lang, k);
+  const formatAuditAction = (action: string) => AUDIT_ACTION_LABELS[action]?.[lang] ?? action;
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
   const toggleLang = () => {
     setLang((prev) => {
       const next: Lang = prev === "tr" ? "en" : "tr";
@@ -2205,7 +2227,7 @@ export default function App() {
               {auditLogs.slice(0, 15).map((log) => (
                 <div key={log.id} className="audit-row">
                   <div>
-                    <strong>@{log.actor_name}</strong> • <span style={{ color: "#d4d4d8" }}>{log.action}</span> — {log.details}
+                    <strong>@{log.actor_name}</strong> • <span style={{ color: "#d4d4d8" }}>{formatAuditAction(log.action)}</span> — {log.details}
                   </div>
                   <span className="x-time">{formatTime(log.timestamp)}</span>
                 </div>
@@ -2225,7 +2247,11 @@ export default function App() {
                     <div>
                       <strong>@{u.nickname}</strong>{" "}
                       <span className="mono-small">({u.node_id.slice(0, 12)}...)</span>
-                      {u.granted_by && <div className="x-time">Yetkiyi veren: {u.granted_by}</div>}
+                      {u.granted_by && (
+                        <div className="x-time">
+                          {lang === "en" ? "Granted by:" : "Yetkiyi veren:"} {u.granted_by}
+                        </div>
+                      )}
                     </div>
                     <div className="btn-row">
                       {(["member", "authorized", "admin"] as const).map((r) => {
@@ -2235,7 +2261,7 @@ export default function App() {
                             key={r}
                             className={u.role === r ? "btn-primary" : "btn-secondary"}
                             disabled={lockedAdmin}
-                            title={lockedAdmin ? "Admin olan kullanıcı kendi rolünden çıkamaz" : ""}
+                            title={lockedAdmin ? tr("admin_locked_hint") : ""}
                             style={lockedAdmin ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
                             onClick={() => handleUpdateRole(u.node_id, r, u.permissions)}
                           >
@@ -2259,7 +2285,7 @@ export default function App() {
                             handleUpdateRole(u.node_id, u.role, next);
                           }}
                         >
-                          {has ? "✓ " : ""}{p.label}
+                          {has ? "✓ " : ""}{lang === "en" ? p.en : p.tr}
                         </button>
                       );
                     })}
@@ -2273,7 +2299,7 @@ export default function App() {
               {auditLogs.map((log) => (
                 <div key={log.id} className="audit-row">
                   <div>
-                    <strong>@{log.actor_name}</strong> [{log.action}] — {log.details}
+                    <strong>@{log.actor_name}</strong> [{formatAuditAction(log.action)}] — {log.details}
                   </div>
                   <span className="x-time">{formatTime(log.timestamp)}</span>
                 </div>
